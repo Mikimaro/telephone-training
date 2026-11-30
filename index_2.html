@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>電話応対トレーニング（無料版）</title>
+<style>
+  body { font-family: -apple-system, "Hiragino Sans", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; padding-bottom: 140px; }
+  h1 { font-size: 1.2rem; }
+  label { display: block; margin: 12px 0 4px; font-size: .9rem; }
+  input { width: 100%; box-sizing: border-box; padding: 12px; font-size: 1rem; border: 1px solid #ccc; border-radius: 8px; }
+  button { padding: 16px; font-size: 1.05rem; border: none; border-radius: 10px; color: #fff; }
+  button:disabled { opacity: .4; }
+  #startBtn { width: 100%; margin-top: 16px; background: #1a7f4b; }
+  #status { margin-top: 12px; padding: 10px; background: #fff; border-radius: 8px; font-size: .95rem; }
+  .msg { padding: 10px 12px; margin: 8px 0; border-radius: 10px; line-height: 1.5; }
+  .staff { background: #dff1e7; margin-left: 40px; }
+  .patient { background: #fff; margin-right: 40px; }
+  .who { font-size: .75rem; color: #666; display: block; }
+  .note { font-size: .8rem; color: #666; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; display: none; gap: 12px; padding: 12px 16px 24px; background: #fff; box-shadow: 0 -2px 8px rgba(0,0,0,.1); }
+  #talkBtn { flex: 3; background: #1565c0; font-size: 1.2rem; }
+  #talkBtn.listening { background: #e65100; }
+  #endBtn { flex: 1; background: #b3261e; }
+  #interim { color: #888; font-size: .9rem; min-height: 1.4em; margin-top: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>電話応対トレーニング（無料版）</h1>
+  <p class="note">
+    使い方：「開始」を押す →「話す」を押して話す（話し終えて少し黙ると自動で送信）→ 患者役が音声で返答 → また「話す」。<br>
+    iPhone・iPadはSafariで開いてください。設定でSiri（音声入力）を有効にしておく必要があります。<br>
+    試作のため、本名や実在の患者情報は話さないでください。
+  </p>
+
+  <div id="setup">
+    <label for="name">氏名</label>
+    <input id="name" autocomplete="name">
+    <label for="pass">パスコード</label>
+    <input id="pass" type="password">
+    <button id="startBtn">開始</button>
+  </div>
+
+  <div id="status">待機中</div>
+  <div id="log"></div>
+  <div id="interim"></div>
+</main>
+
+<div id="bar">
+  <button id="talkBtn">🎤 話す</button>
+  <button id="endBtn">終了</button>
+</div>
+
+<script>
+// ▼ GASを「ウェブアプリ」としてデプロイしたURLに書き換える
+const GAS_URL = 'https://script.google.com/macros/s/XXXXXXXX/exec';
+
+const $ = (id) => document.getElementById(id);
+const setStatus = (t) => { $('status').textContent = t; };
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let history = [];       // [{role:'staff'|'patient', text}]
+let startedAt = 0;
+let busy = false;       // 返答待ち・読み上げ中は話せないようにする
+let jaVoice = null;
+
+async function callGas(payload) {
+  const res = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify(payload) });
+  return res.json();
+}
+
+function addMessage(role, text) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  const who = document.createElement('span');
+  who.className = 'who';
+  who.textContent = role === 'staff' ? '受付（あなた）' : '患者（AI）';
+  const body = document.createElement('span');
+  body.textContent = text;
+  div.append(who, body);
+  $('log').appendChild(div);
+  div.scrollIntoView({ behavior: 'smooth', block: 'end' });
+}
+
+// ---------- 読み上げ ----------
+function pickVoice() {
+  const voices = speechSynthesis.getVoices().filter((v) => v.lang && v.lang.startsWith('ja'));
+  jaVoice = voices[0] || null;
+}
+speechSynthesis.onvoiceschanged = pickVoice;
+pickVoice();
+
+function speak(text) {
+  return new Promise((resolve) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ja-JP';
+    if (jaVoice) u.voice = jaVoice;
+    u.rate = 1.05;
+    u.onend = resolve;
+    u.onerror = resolve;
+    speechSynthesis.speak(u);
+  });
+}
+
+// ---------- 音声認識（1回の発言ごと） ----------
+function listenOnce() {
+  return new Promise((resolve, reject) => {
+    const rec = new SR();
+    rec.lang = 'ja-JP';
+    rec.interimResults = true;
+    rec.continuous = false;
+    let finalText = '';
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finalText += r[0].transcript;
+        else interim += r[0].transcript;
+      }
+      $('interim').textContent = finalText + interim;
+    };
+    rec.onerror = (e) => reject(new Error(e.error));
+    rec.onend = () => resolve(finalText.trim());
+    rec.start();
+  });
+}
+
+// ---------- 画面操作 ----------
+function start() {
+  if (!SR) { setStatus('このブラウザは音声認識に対応していません（iPhone・iPadはSafariで開いてください）'); return; }
+  if (!$('name').value.trim() || !$('pass').value) { setStatus('氏名とパスコードを入力してください'); return; }
+
+  // iPhoneでは、最初の読み上げをボタン操作の中で行わないと音が出ないことがあるため、空の読み上げで準備する
+  speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+
+  history = [];
+  $('log').innerHTML = '';
+  startedAt = Date.now();
+  $('setup').style.display = 'none';
+  $('bar').style.display = 'flex';
+  setStatus('電話が鳴っています。「話す」を押して電話に出てください');
+}
+
+async function talk() {
+  if (busy) return;
+  busy = true;
+  $('talkBtn').disabled = true;
+  $('talkBtn').classList.add('listening');
+  $('talkBtn').textContent = '🎤 聞き取り中…';
+  setStatus('話してください');
+
+  try {
+    const text = await listenOnce();
+    $('interim').textContent = '';
+    $('talkBtn').classList.remove('listening');
+    $('talkBtn').textContent = '🎤 話す';
+    if (!text) { setStatus('聞き取れませんでした。もう一度「話す」を押してください'); return; }
+
+    addMessage('staff', text);
+    history.push({ role: 'staff', text });
+
+    setStatus('患者が返答を考えています…');
+    const r = await callGas({ action: 'reply', passcode: $('pass').value, history });
+    if (!r.ok) { history.pop(); setStatus('エラー：' + r.error); return; }
+
+    addMessage('patient', r.text);
+    history.push({ role: 'patient', text: r.text });
+    setStatus('患者が話しています…');
+    await speak(r.text);
+    setStatus('「話す」を押して返答してください');
+  } catch (err) {
+    const msg = err.message === 'not-allowed'
+      ? 'マイクまたは音声認識が許可されていません（設定でSiriと音声入力、マイクの許可を確認してください）'
+      : 'エラー：' + err.message;
+    setStatus(msg);
+  } finally {
+    busy = false;
+    $('talkBtn').disabled = false;
+    $('talkBtn').classList.remove('listening');
+    $('talkBtn').textContent = '🎤 話す';
+  }
+}
+
+async function end() {
+  speechSynthesis.cancel();
+  $('bar').style.display = 'none';
+  setStatus('記録を保存中…');
+  try {
+    const r = await callGas({
+      action: 'save',
+      passcode: $('pass').value,
+      name: $('name').value.trim(),
+      seconds: Math.round((Date.now() - startedAt) / 1000),
+      transcript: history
+    });
+    setStatus(r.ok ? '終了しました。記録を保存しました。' : '保存エラー：' + r.error);
+  } catch (err) {
+    setStatus('保存エラー：' + err.message);
+  }
+  $('setup').style.display = 'block';
+}
+
+$('startBtn').addEventListener('click', start);
+$('talkBtn').addEventListener('click', talk);
+$('endBtn').addEventListener('click', end);
+</script>
+</body>
+</html>
