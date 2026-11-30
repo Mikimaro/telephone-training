@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>電話応対トレーニング（無料版）</title>
+<title>電話応対トレーニング</title>
 <style>
   body { font-family: -apple-system, "Hiragino Sans", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   main { max-width: 640px; margin: 0 auto; padding: 16px; padding-bottom: 140px; }
@@ -27,6 +27,7 @@
   #talkBtn.sending { background: #1a7f4b; }
   #interim { background: #fffbe6; border-radius: 8px; padding: 0 10px; }
   #interim:not(:empty) { padding: 10px; }
+  #interim:empty { display: none; }
   #interim { color: #888; font-size: .9rem; min-height: 1.4em; margin-top: 6px; }
   #scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .scene { background: #fff; color: #222; border: 2px solid #ccc; padding: 14px 8px; font-size: 1rem; }
@@ -45,11 +46,23 @@
   .box.improve { background: #fff4e0; }
   .disclaimer { font-size: .75rem; color: #888; margin-top: 12px; }
   #sceneBanner { display: none; margin-top: 8px; padding: 8px 12px; background: #e3ecf8; border-radius: 8px; font-size: .9rem; }
+  /* 採点中の表示 */
+  #overlay { position: fixed; inset: 0; background: #f5f6f8; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 10; text-align: center; padding: 24px; }
+  #overlay.show { display: flex; }
+  .spinner { width: 64px; height: 64px; border: 6px solid #dff1e7; border-top-color: #1a7f4b; border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #overlayTitle { margin-top: 20px; font-size: 1.2rem; font-weight: bold; color: #1a7f4b; }
+  #overlayStep { margin-top: 8px; font-size: .95rem; color: #555; min-height: 1.5em; transition: opacity .3s; }
+  #overlayNote { max-width: 260px; margin-top: 16px; font-size: .8rem; color: #888; }
+  .dots::after { content: ''; animation: dots 1.5s steps(4, end) infinite; }
+  @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+  /* 返答待ちの小さなくるくる */
+  .mini-spin { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid #cfd8dc; border-top-color: #1565c0; border-radius: 50%; animation: spin .8s linear infinite; }
 </style>
 </head>
 <body>
 <main>
-  <h1>電話応対トレーニング（無料版）</h1>
+  <h1>電話応対トレーニング</h1>
   <p class="note">
     使い方：場面を選んで「開始」を押す →「話す」を押して話す → 話し終えたら「送信」を押す（言い直すときは「やり直し」）→ 相手役が音声で返答 → また「話す」。<br>
     iPhone・iPadはSafariで開いてください。設定でSiri（音声入力）を有効にしておく必要があります。<br>
@@ -57,8 +70,9 @@
   </p>
 
   <div id="setup">
-    <label for="name">氏名</label>
-    <input id="name" autocomplete="name">
+    <label for="name">ニックネーム</label>
+    <input id="name" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20" placeholder="例：さくら、受付A">
+    <p class="note" style="margin:4px 0 0">本名ではなく、ニックネームを入れてください。</p>
     <label for="pass">パスコード</label>
     <input id="pass" type="password">
     <label>場面を選ぶ</label>
@@ -79,6 +93,13 @@
   <div id="interim"></div>
 </main>
 
+<div id="overlay" aria-live="polite">
+  <div class="spinner"></div>
+  <div id="overlayTitle"><span>評価中です</span><span class="dots"></span></div>
+  <div id="overlayStep"></div>
+  <div id="overlayNote">10〜30秒ほどかかります。画面を閉じずにお待ちください。</div>
+</div>
+
 <div id="bar">
   <button id="talkBtn">🎤 話す</button>
   <button id="redoBtn">やり直し</button>
@@ -91,6 +112,32 @@ const GAS_URL = 'https://script.google.com/macros/s/AKfycby51JY6Ozsvak0LDlAEssxP
 
 const $ = (id) => document.getElementById(id);
 const setStatus = (t) => { $('status').textContent = t; };
+
+// 返答待ちなど、くるくるを付けて状態を表示する
+function setWaiting(t) {
+  const st = $('status');
+  st.textContent = '';
+  const sp = document.createElement('span');
+  sp.className = 'mini-spin';
+  st.append(sp, document.createTextNode(t));
+}
+
+// 採点中の画面（くるくる＋進み具合のメッセージ）
+const OVERLAY_STEPS = ['会話の記録をまとめています', 'マニュアルの基準と照らし合わせています', '項目ごとに点数をつけています', 'コメントをまとめています', 'もう少しで終わります'];
+let overlayTimer = null;
+function showOverlay() {
+  let i = 0;
+  $('overlayStep').textContent = OVERLAY_STEPS[0];
+  $('overlay').classList.add('show');
+  overlayTimer = setInterval(() => {
+    i = Math.min(i + 1, OVERLAY_STEPS.length - 1);
+    $('overlayStep').textContent = OVERLAY_STEPS[i];
+  }, 4000);
+}
+function hideOverlay() {
+  clearInterval(overlayTimer);
+  $('overlay').classList.remove('show');
+}
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let history = [];       // [{role:'staff'|'patient', text}]
@@ -222,7 +269,7 @@ function setBar(mode) {
 // ---------- 画面操作 ----------
 function start() {
   if (!SR) { setStatus('このブラウザは音声認識に対応していません（iPhone・iPadはSafariで開いてください）'); return; }
-  if (!$('name').value.trim() || !$('pass').value) { setStatus('氏名とパスコードを入力してください'); return; }
+  if (!$('name').value.trim() || !$('pass').value) { setStatus('ニックネームとパスコードを入力してください'); return; }
   if (!scenario) { setStatus('場面を選んでください'); return; }
   variant = Math.floor(Math.random() * 1000);
 
@@ -277,7 +324,7 @@ async function talk() {
     addMessage('staff', text);
     history.push({ role: 'staff', text });
 
-    setStatus('相手が返答を考えています…');
+    setWaiting('相手が返答を考えています…');
     const r = await callGas({ action: 'reply', passcode: $('pass').value, scenario, variant, history });
     if (!r.ok) { history.pop(); $('log').lastChild.remove(); setStatus('エラー：' + r.error + '（もう一度話してください）'); return; }
 
@@ -349,7 +396,8 @@ function showResult(scene, res) {
 async function end() {
   speechSynthesis.cancel();
   $('bar').style.display = 'none';
-  setStatus('採点中です（10〜30秒ほどかかります）…');
+  setWaiting('評価中です…');
+  showOverlay();
   try {
     const r = await callGas({
       action: 'finish',
@@ -368,6 +416,8 @@ async function end() {
     }
   } catch (err) {
     setStatus('エラー：' + err.message);
+  } finally {
+    hideOverlay();
   }
   $('setup').style.display = 'block';
   $('sceneBanner').style.display = 'none';
