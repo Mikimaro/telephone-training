@@ -67,6 +67,8 @@
   .bar > span { display: block; height: 100%; background: #1a7f4b; }
   .bar.mid > span { background: #f9a825; }
   .bar.low > span { background: #c62828; }
+  .rec.selected { outline: 3px solid #c62828; }
+  .rec-check { width: 22px; height: 22px; margin-right: 10px; flex: none; }
   .rec-score { font-weight: bold; font-size: 1.05rem; white-space: nowrap; }
   /* 詳細 */
   #detail { display: none; }
@@ -218,13 +220,22 @@
         <select id="filterName"><option value="">全員</option></select>
         <select id="filterScene"><option value="">全場面</option></select>
       </div>
-      <div class="row-buttons" style="margin-top:8px"><button class="secondary" id="reloadResultsBtn">最新の記録を読み込む</button></div>
+      <div class="row-buttons" style="margin-top:8px">
+        <button class="secondary" id="reloadResultsBtn">最新の記録を読み込む</button>
+        <button class="secondary" id="selectModeBtn">選択して削除</button>
+      </div>
+      <div class="row-buttons" id="selectBar" style="display:none; margin-top:8px">
+        <button class="secondary" id="selectAllBtn">表示中をすべて選択</button>
+        <button class="danger" id="deleteSelectedBtn" disabled>選択した記録を削除</button>
+        <button class="secondary" id="selectCancelBtn">やめる</button>
+      </div>
       <div class="summary" id="resultSummary"></div>
       <div id="records"></div>
     </div>
     <div id="detail">
       <button class="secondary" id="backBtn">← 一覧に戻る</button>
       <div id="detailBody"></div>
+      <div class="row-buttons"><button class="danger" id="deleteOneBtn">この記録を削除</button></div>
     </div>
   </div>
   </div>
@@ -726,6 +737,7 @@ function filtered() {
 }
 
 function renderResults() {
+  updateSelectBar();
   const list = filtered();
   const scored = list.filter((x) => x.total !== null && x.max);
   const avg = scored.length ? Math.round(scored.reduce((a, x) => a + x.total / x.max * 100, 0) / scored.length) : null;
@@ -736,10 +748,22 @@ function renderResults() {
   box.innerHTML = '';
   if (list.length === 0) { box.appendChild(el('p', 'hint', '記録がありません。')); return; }
   list.forEach((x) => {
-    const b = el('button', 'rec');
+    const b = el('button', 'rec' + (selectMode && selected.has(x.id) ? ' selected' : ''));
     const top = el('div', 'rec-top');
     const left = el('div');
-    left.append(el('div', 'rec-name', x.name || '（ニックネームなし）'), el('div', 'rec-date', fmtDate(x.date)));
+    if (selectMode) {
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'rec-check';
+      cb.checked = selected.has(x.id);
+      cb.tabIndex = -1;
+      left.style.display = 'flex';
+      left.style.alignItems = 'center';
+      const inner = el('div');
+      left.append(cb, inner);
+      inner.append(el('div', 'rec-name', x.name || '（ニックネームなし）'), el('div', 'rec-date', fmtDate(x.date)));
+    }
+    if (!selectMode) left.append(el('div', 'rec-name', x.name || '（ニックネームなし）'), el('div', 'rec-date', fmtDate(x.date)));
     const score = x.total !== null ? x.total + ' / ' + x.max : '採点なし';
     top.append(left, el('div', 'rec-score', score));
     b.appendChild(top);
@@ -752,9 +776,53 @@ function renderResults() {
       bar.appendChild(fill);
       b.appendChild(bar);
     }
-    b.addEventListener('click', () => showDetail(x));
+    b.addEventListener('click', () => {
+      if (selectMode) {
+        if (selected.has(x.id)) selected.delete(x.id); else selected.add(x.id);
+        renderResults();
+      } else {
+        showDetail(x);
+      }
+    });
     box.appendChild(b);
   });
+}
+
+// ---------- 受験記録の削除 ----------
+let selectMode = false;
+const selected = new Set();
+let currentDetail = null;
+
+function updateSelectBar() {
+  $('selectBar').style.display = selectMode ? 'flex' : 'none';
+  $('selectModeBtn').style.display = selectMode ? 'none' : 'inline-block';
+  $('deleteSelectedBtn').disabled = selected.size === 0;
+  $('deleteSelectedBtn').textContent = selected.size ? '選択した' + selected.size + '件を削除' : '選択した記録を削除';
+}
+
+function setSelectMode(on) {
+  selectMode = on;
+  selected.clear();
+  renderResults();
+}
+
+async function deleteRecords(ids, label) {
+  if (!ids.length) return false;
+  if (!confirm(label + 'を削除します。スプレッドシートからも消え、この画面からは元に戻せません。よろしいですか？')) return false;
+  setWaiting('削除しています…');
+  try {
+    const r = await callGas({ action: 'adminResultDelete', ids });
+    if (!r.ok) { setStatus(r.error, 'error'); return false; }
+    results = results.filter((x) => !ids.includes(x.id));
+    selected.clear();
+    fillFilters();
+    renderResults();
+    setStatus(r.deleted + '件の記録を削除しました', 'ok');
+    return true;
+  } catch (err) {
+    setStatus('削除できませんでした：' + err.message, 'error');
+    return false;
+  }
 }
 
 function showList() {
@@ -763,6 +831,7 @@ function showList() {
 }
 
 function showDetail(x) {
+  currentDetail = x;
   const body = $('detailBody');
   body.innerHTML = '';
 
@@ -814,6 +883,19 @@ $('filterName').addEventListener('change', renderResults);
 $('filterScene').addEventListener('change', renderResults);
 $('reloadResultsBtn').addEventListener('click', loadResults);
 $('backBtn').addEventListener('click', showList);
+$('selectModeBtn').addEventListener('click', () => setSelectMode(true));
+$('selectCancelBtn').addEventListener('click', () => setSelectMode(false));
+$('selectAllBtn').addEventListener('click', () => { filtered().forEach((x) => selected.add(x.id)); renderResults(); });
+$('deleteSelectedBtn').addEventListener('click', async () => {
+  const ids = [...selected];
+  if (await deleteRecords(ids, '選択した' + ids.length + '件の記録')) setSelectMode(false);
+});
+$('deleteOneBtn').addEventListener('click', async () => {
+  const x = currentDetail;
+  if (!x) return;
+  const label = (x.name || 'ニックネームなし') + 'さんの「' + x.scene + '」（' + fmtDate(x.date) + '）の記録';
+  if (await deleteRecords([x.id], label)) showList();
+});
 
 $('loginBtn').addEventListener('click', login);
 $('adminPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
