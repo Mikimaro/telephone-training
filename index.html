@@ -27,6 +27,19 @@
   #scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .scene { background: #fff; color: #222; border: 2px solid #ccc; padding: 14px 8px; font-size: 1rem; }
   .scene.selected { border-color: #1a7f4b; background: #dff1e7; font-weight: bold; }
+  #result { display: none; margin-top: 16px; padding: 16px; background: #fff; border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  #result h2 { font-size: 1.1rem; margin: 0 0 8px; }
+  .total { font-size: 2rem; font-weight: bold; color: #1a7f4b; }
+  .total small { font-size: 1rem; color: #666; font-weight: normal; }
+  .item { border-top: 1px solid #eee; padding: 10px 0; }
+  .item-head { display: flex; justify-content: space-between; font-weight: bold; }
+  .item-score.full { color: #1a7f4b; }
+  .item-score.zero { color: #b3261e; }
+  .item-reason { font-size: .9rem; color: #444; margin-top: 4px; line-height: 1.5; }
+  .box { margin-top: 12px; padding: 10px 12px; border-radius: 8px; line-height: 1.5; font-size: .95rem; }
+  .box.good { background: #dff1e7; }
+  .box.improve { background: #fff4e0; }
+  .disclaimer { font-size: .75rem; color: #888; margin-top: 12px; }
   #sceneBanner { display: none; margin-top: 8px; padding: 8px 12px; background: #e3ecf8; border-radius: 8px; font-size: .9rem; }
 </style>
 </head>
@@ -57,6 +70,7 @@
 
   <div id="sceneBanner"></div>
   <div id="status">待機中</div>
+  <div id="result"></div>
   <div id="log"></div>
   <div id="interim"></div>
 </main>
@@ -68,7 +82,7 @@
 
 <script>
 // ▼ GASを「ウェブアプリ」としてデプロイしたURLに書き換える
-const GAS_URL = 'https://script.google.com/macros/s/AKfycby51JY6Ozsvak0LDlAEssxP7s1Lhc4zsc9MRHD1ppsuGa6ShEDtqEQR7fZn5VE97w/exec';
+const GAS_URL = 'https://script.google.com/macros/s/XXXXXXXX/exec';
 
 const $ = (id) => document.getElementById(id);
 const setStatus = (t) => { $('status').textContent = t; };
@@ -164,6 +178,8 @@ function start() {
 
   history = [];
   $('log').innerHTML = '';
+  $('result').style.display = 'none';
+  $('result').innerHTML = '';
   startedAt = Date.now();
   $('setup').style.display = 'none';
   $('bar').style.display = 'flex';
@@ -212,13 +228,53 @@ async function talk() {
   }
 }
 
+// 文字を安全に入れた要素を作る小さな関数
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function showResult(scene, res) {
+  const box = $('result');
+  box.innerHTML = '';
+  box.appendChild(el('h2', '', '採点結果（' + scene + '）'));
+  if (!res.ok) {
+    box.appendChild(el('p', '', '採点できませんでした：' + res.error));
+    box.appendChild(el('p', 'disclaimer', '会話の記録は保存されています。'));
+    box.style.display = 'block';
+    return;
+  }
+  const total = el('div', 'total', res.total + ' ');
+  total.appendChild(el('small', '', '/ ' + res.max + '点'));
+  box.appendChild(total);
+
+  res.items.forEach((i) => {
+    const row = el('div', 'item');
+    const head = el('div', 'item-head');
+    head.appendChild(el('span', '', i.item));
+    const cls = i.score === i.points ? 'item-score full' : (i.score === 0 ? 'item-score zero' : 'item-score');
+    head.appendChild(el('span', cls, i.score + ' / ' + i.points));
+    row.appendChild(head);
+    row.appendChild(el('div', 'item-reason', i.reason));
+    box.appendChild(row);
+  });
+
+  if (res.good) box.appendChild(el('div', 'box good', 'よかった点：' + res.good));
+  if (res.improve) box.appendChild(el('div', 'box improve', '次に意識すること：' + res.improve));
+  box.appendChild(el('p', 'disclaimer', 'AIによる採点は参考値です。最終的な評価は担当者が会話記録を確認して行います。'));
+  box.style.display = 'block';
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 async function end() {
   speechSynthesis.cancel();
   $('bar').style.display = 'none';
-  setStatus('記録を保存中…');
+  setStatus('採点中です（10〜30秒ほどかかります）…');
   try {
     const r = await callGas({
-      action: 'save',
+      action: 'finish',
       passcode: $('pass').value,
       name: $('name').value.trim(),
       seconds: Math.round((Date.now() - startedAt) / 1000),
@@ -226,9 +282,14 @@ async function end() {
       variant,
       transcript: history
     });
-    setStatus(r.ok ? '終了しました。記録を保存しました。' : '保存エラー：' + r.error);
+    if (r.ok) {
+      setStatus('終了しました。記録を保存しました。');
+      showResult(r.scenario, r.result);
+    } else {
+      setStatus('エラー：' + r.error);
+    }
   } catch (err) {
-    setStatus('保存エラー：' + err.message);
+    setStatus('エラー：' + err.message);
   }
   $('setup').style.display = 'block';
   $('sceneBanner').style.display = 'none';
