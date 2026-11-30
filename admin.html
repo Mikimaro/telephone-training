@@ -82,6 +82,14 @@
   .box { margin-top: 10px; padding: 10px 12px; border-radius: 8px; line-height: 1.5; font-size: .9rem; }
   .box.good { background: #dff1e7; }
   .box.improve { background: #fff4e0; }
+  .crit { background: #fff; border-radius: 10px; padding: 12px 14px; margin: 8px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .crit-head { display: flex; justify-content: space-between; gap: 8px; font-weight: bold; }
+  .crit-points { color: #1a7f4b; white-space: nowrap; }
+  .crit-guide { font-size: .88rem; color: #444; margin-top: 4px; line-height: 1.5; white-space: pre-wrap; }
+  .crit-src { font-size: .75rem; color: #888; margin-top: 4px; }
+  .crit-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .crit-actions button { padding: 6px 12px; font-size: .85rem; }
+  .group-title { font-size: .85rem; color: #555; margin: 16px 0 4px; font-weight: bold; }
   .chat { display: flex; flex-direction: column; gap: 8px; }
   .bubble { max-width: 82%; padding: 9px 12px; border-radius: 14px; line-height: 1.5; font-size: .92rem; white-space: pre-wrap; }
   .bubble .who { display: block; font-size: .7rem; color: #666; margin-bottom: 2px; }
@@ -105,6 +113,7 @@
   <div id="main" style="display:none">
     <div class="tabs">
       <button class="tab active" data-tab="scenesTab">場面設定</button>
+      <button class="tab" data-tab="criteriaTab">採点基準</button>
       <button class="tab" data-tab="resultsTab">受験記録</button>
     </div>
 
@@ -157,6 +166,44 @@
       新しい場面を作ったときは、スプレッドシートの「採点基準」シートに、その場面名で評価項目を追加してください。
       追加しない場合は「全場面」の項目だけで採点されます。
     </p>
+  </div>
+
+  <div id="criteriaTab" style="display:none">
+    <p class="hint" style="margin-top:0">採点は「全場面」の項目と、選んだ場面の項目を合わせて行われます。変更は次の採点から反映されます。</p>
+    <label for="critScene" style="margin-top:4px">場面</label>
+    <select id="critScene"></select>
+    <div class="summary" id="critSummary"></div>
+    <div class="row-buttons" style="margin-top:0">
+      <button class="primary" id="critAddBtn">＋ 項目を追加</button>
+      <button class="secondary" id="critReloadBtn">最新の状態に更新</button>
+    </div>
+
+    <div id="critEditor" class="detail-card" style="display:none">
+      <h3 id="critEditorTitle">項目を編集</h3>
+      <label for="cItem">評価項目</label>
+      <input id="cItem" type="text" maxlength="60" placeholder="例：医院名と自分の名前を名乗る">
+      <label for="cPoints">配点</label>
+      <input id="cPoints" type="text" inputmode="numeric" maxlength="3" placeholder="例：10" style="max-width:120px">
+      <label for="cGuide">判定の目安（マニュアルの記載）</label>
+      <textarea id="cGuide" maxlength="1000" style="min-height:120px" placeholder="例：「大井町駅前歯科クリニックの○○でございます」と、医院名と自分の名前を名乗る。医院名だけで自分の名前がなければ部分点"></textarea>
+      <div class="tips">
+        書き方のコツ
+        <ul>
+          <li>AIはこの文章だけを見て採点します。具体的な言い回しを「」で書くと判定が安定します。</li>
+          <li>部分点の基準があれば書き添えます（例：片方だけなら部分点）。</li>
+          <li>場面によって起きないことは「該当しない場合は満点」と書くと、不当に0点になりません。</li>
+          <li>声の明るさや3コール以内など、文字の記録から分からないことは採点できません。</li>
+        </ul>
+      </div>
+      <label for="cSource">マニュアルのページ（任意）</label>
+      <input id="cSource" type="text" maxlength="40" placeholder="例：p.398" style="max-width:200px">
+      <div class="row-buttons">
+        <button class="primary" id="critSaveBtn">保存</button>
+        <button class="secondary" id="critCancelBtn">キャンセル</button>
+      </div>
+    </div>
+
+    <div id="critList"></div>
   </div>
 
   <div id="resultsTab" style="display:none">
@@ -418,12 +465,185 @@ let results = null;
 document.querySelectorAll('.tab').forEach((t) => {
   t.addEventListener('click', () => {
     document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
-    $('scenesTab').style.display = t.dataset.tab === 'scenesTab' ? 'block' : 'none';
-    $('resultsTab').style.display = t.dataset.tab === 'resultsTab' ? 'block' : 'none';
+    ['scenesTab', 'criteriaTab', 'resultsTab'].forEach((id) => { $(id).style.display = t.dataset.tab === id ? 'block' : 'none'; });
     setStatus('');
     if (t.dataset.tab === 'resultsTab' && results === null) loadResults();
+    if (t.dataset.tab === 'criteriaTab' && criteria === null) loadCriteria();
   });
 });
+
+// ---------- 採点基準 ----------
+let criteria = null;
+let critScenes = [];
+let critEditing = null;
+
+async function loadCriteria() {
+  setWaiting('採点基準を読み込んでいます…');
+  try {
+    const r = await callGas({ action: 'adminCriteriaList' });
+    if (!r.ok) { setStatus(r.error, 'error'); return; }
+    criteria = r.criteria;
+    critScenes = r.scenes;
+    fillCritScenes();
+    renderCriteria();
+    setStatus('');
+  } catch (err) {
+    setStatus('読み込めませんでした：' + err.message, 'error');
+  }
+}
+
+// 場面の選択肢：場面設定にある場面 ＋ 採点基準シートにだけある場面名（シートで直接書いたもの）
+function sceneOptions() {
+  const opts = critScenes.map((sc) => ({ value: sc.id, label: sc.label, aliases: [sc.id, sc.label] }));
+  const known = new Set(opts.flatMap((o) => o.aliases).concat(['全場面']));
+  [...new Set(criteria.map((c) => c.scene))].forEach((v) => {
+    if (!known.has(v)) opts.push({ value: v, label: v + '（場面設定にない場面）', aliases: [v] });
+  });
+  return opts;
+}
+
+function fillCritScenes() {
+  const sel = $('critScene');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  sceneOptions().forEach((o) => sel.appendChild(new Option(o.label, o.value)));
+  sel.appendChild(new Option('全場面（共通の項目）', '全場面'));
+  if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
+// 選んだ場面に当てはまる項目（場面IDでも場面名でも書けるため、両方で探す）
+function itemsFor(value) {
+  if (value === '全場面') return criteria.filter((c) => c.scene === '全場面');
+  const o = sceneOptions().find((x) => x.value === value);
+  const names = o ? o.aliases : [value];
+  return criteria.filter((c) => names.includes(c.scene));
+}
+
+function sum(list) { return list.reduce((a, c) => a + c.points, 0); }
+
+function renderCriteria() {
+  const value = $('critScene').value;
+  const common = itemsFor('全場面');
+  const own = value === '全場面' ? [] : itemsFor(value);
+  if (value === '全場面') {
+    $('critSummary').textContent = '全場面の共通項目：' + common.length + '項目・' + sum(common) + '点（どの場面の採点にも入ります）';
+  } else {
+    $('critSummary').textContent = 'この場面の満点：全場面 ' + sum(common) + '点 ＋ この場面 ' + sum(own) + '点 ＝ ' + (sum(common) + sum(own)) + '点';
+  }
+
+  const box = $('critList');
+  box.innerHTML = '';
+  const drawGroup = (title, list, editable) => {
+    box.appendChild(el('div', 'group-title', title));
+    if (!list.length) { box.appendChild(el('p', 'hint', '項目がありません。')); return; }
+    list.forEach((c, i) => {
+      const card = el('div', 'crit');
+      const head = el('div', 'crit-head');
+      head.append(el('span', '', c.item), el('span', 'crit-points', c.points + '点'));
+      card.appendChild(head);
+      card.appendChild(el('div', 'crit-guide', c.guide));
+      if (c.source) card.appendChild(el('div', 'crit-src', 'マニュアル：' + c.source));
+      if (editable) {
+        const a = el('div', 'crit-actions');
+        const up = el('button', 'secondary', '↑');
+        up.disabled = i === 0;
+        up.addEventListener('click', () => moveCriterion(c, -1));
+        const down = el('button', 'secondary', '↓');
+        down.disabled = i === list.length - 1;
+        down.addEventListener('click', () => moveCriterion(c, 1));
+        const ed = el('button', 'secondary', '編集');
+        ed.addEventListener('click', () => openCritEditor(c));
+        const del = el('button', 'danger', '削除');
+        del.addEventListener('click', () => deleteCriterion(c));
+        a.append(up, down, ed, del);
+        card.appendChild(a);
+      }
+      box.appendChild(card);
+    });
+  };
+  if (value === '全場面') {
+    drawGroup('全場面の共通項目', common, true);
+  } else {
+    const label = $('critScene').selectedOptions[0].textContent;
+    drawGroup(label + 'の項目', own, true);
+    drawGroup('全場面の共通項目（「全場面」を選ぶと編集できます）', common, false);
+  }
+}
+
+function openCritEditor(c) {
+  critEditing = c ? Object.assign({}, c) : { key: '', scene: $('critScene').value };
+  $('critEditorTitle').textContent = c ? '項目を編集' : '項目を追加（' + $('critScene').selectedOptions[0].textContent + '）';
+  $('cItem').value = c ? c.item : '';
+  $('cPoints').value = c ? c.points : '';
+  $('cGuide').value = c ? c.guide : '';
+  $('cSource').value = c ? c.source : '';
+  $('critEditor').style.display = 'block';
+  $('critEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('cItem').focus();
+}
+
+function closeCritEditor() {
+  critEditing = null;
+  $('critEditor').style.display = 'none';
+}
+
+async function saveCriterion() {
+  const pointsText = $('cPoints').value.trim().replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xFEE0));
+  const c = {
+    key: critEditing.key,
+    scene: critEditing.scene,
+    item: $('cItem').value.trim(),
+    points: Number(pointsText),
+    guide: $('cGuide').value.trim(),
+    source: $('cSource').value.trim()
+  };
+  if (!c.item || !c.guide) { setStatus('評価項目と判定の目安を入れてください', 'error'); return; }
+  if (!(Number.isInteger(c.points) && c.points >= 1 && c.points <= 100)) { setStatus('配点は1〜100の整数にしてください', 'error'); return; }
+  $('critSaveBtn').disabled = true;
+  setWaiting('保存しています…');
+  try {
+    const r = await callGas({ action: 'adminCriteriaSave', criterion: c });
+    if (!r.ok) { setStatus(r.error, 'error'); return; }
+    closeCritEditor();
+    await loadCriteria();
+    setStatus('保存しました。次の採点から反映されます。', 'ok');
+  } catch (err) {
+    setStatus('保存できませんでした：' + err.message, 'error');
+  } finally {
+    $('critSaveBtn').disabled = false;
+  }
+}
+
+async function deleteCriterion(c) {
+  if (!confirm('「' + c.item + '」（' + c.points + '点）を削除します。元に戻せません。よろしいですか？')) return;
+  setWaiting('削除しています…');
+  try {
+    const r = await callGas({ action: 'adminCriteriaDelete', key: c.key });
+    if (!r.ok) { setStatus(r.error, 'error'); return; }
+    if (critEditing && critEditing.key === c.key) closeCritEditor();
+    await loadCriteria();
+    setStatus('削除しました', 'ok');
+  } catch (err) {
+    setStatus('削除できませんでした：' + err.message, 'error');
+  }
+}
+
+async function moveCriterion(c, dir) {
+  setWaiting('並べ替えています…');
+  try {
+    const r = await callGas({ action: 'adminCriteriaMove', key: c.key, dir });
+    if (!r.ok) { setStatus(r.error, 'error'); return; }
+    await loadCriteria();
+  } catch (err) {
+    setStatus('並べ替えできませんでした：' + err.message, 'error');
+  }
+}
+
+$('critScene').addEventListener('change', () => { closeCritEditor(); renderCriteria(); });
+$('critAddBtn').addEventListener('click', () => openCritEditor(null));
+$('critReloadBtn').addEventListener('click', loadCriteria);
+$('critSaveBtn').addEventListener('click', saveCriterion);
+$('critCancelBtn').addEventListener('click', closeCritEditor);
 
 // ---------- 受験記録 ----------
 function fmtDate(iso) {
