@@ -23,6 +23,10 @@
   #talkBtn { flex: 3; background: #1565c0; font-size: 1.2rem; }
   #talkBtn.listening { background: #e65100; }
   #endBtn { flex: 1; background: #b3261e; }
+  #redoBtn { flex: 1; background: #757575; display: none; }
+  #talkBtn.sending { background: #1a7f4b; }
+  #interim { background: #fffbe6; border-radius: 8px; padding: 0 10px; }
+  #interim:not(:empty) { padding: 10px; }
   #interim { color: #888; font-size: .9rem; min-height: 1.4em; margin-top: 6px; }
   #scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .scene { background: #fff; color: #222; border: 2px solid #ccc; padding: 14px 8px; font-size: 1rem; }
@@ -47,7 +51,7 @@
 <main>
   <h1>電話応対トレーニング（無料版）</h1>
   <p class="note">
-    使い方：場面を選んで「開始」を押す →「話す」を押して話す（話し終えて少し黙ると自動で送信）→ 相手役が音声で返答 → また「話す」。<br>
+    使い方：場面を選んで「開始」を押す →「話す」を押して話す → 話し終えたら「送信」を押す（言い直すときは「やり直し」）→ 相手役が音声で返答 → また「話す」。<br>
     iPhone・iPadはSafariで開いてください。設定でSiri（音声入力）を有効にしておく必要があります。<br>
     試作のため、本名や実在の患者情報は話さないでください。
   </p>
@@ -77,6 +81,7 @@
 
 <div id="bar">
   <button id="talkBtn">🎤 話す</button>
+  <button id="redoBtn">やり直し</button>
   <button id="endBtn">終了</button>
 </div>
 
@@ -143,27 +148,75 @@ function speak(text) {
   });
 }
 
-// ---------- 音声認識（1回の発言ごと） ----------
-function listenOnce() {
-  return new Promise((resolve, reject) => {
-    const rec = new SR();
-    rec.lang = 'ja-JP';
-    rec.interimResults = true;
-    rec.continuous = false;
-    let finalText = '';
-    rec.onresult = (e) => {
-      let interim = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) finalText += r[0].transcript;
-        else interim += r[0].transcript;
-      }
-      $('interim').textContent = finalText + interim;
-    };
-    rec.onerror = (e) => reject(new Error(e.error));
-    rec.onend = () => resolve(finalText.trim());
-    rec.start();
+// ---------- 音声認識（受験者が「送信」を押すまで聞き続ける） ----------
+// iPhoneのSafariは、黙っている時間があると勝手に聞き取りを止めることがあるため、
+// 「送信」が押されるまでは自動で聞き取りを再開し、それまでの文字をつなげる。
+let rec = null;
+let recording = false;      // 受験者が話している（送信待ち）状態か
+let committed = '';         // 自動再開する前までに確定した文字
+let sessionText = '';       // 今の聞き取りの文字（途中経過を含む）
+let onStopped = null;       // 聞き取りが完全に止まったときに呼ぶ関数
+
+function currentText() {
+  return (committed + sessionText).trim();
+}
+
+function startRecognition() {
+  rec = new SR();
+  rec.lang = 'ja-JP';
+  rec.interimResults = true;
+  rec.continuous = true;
+  sessionText = '';
+  rec.onresult = (e) => {
+    // 毎回、今の聞き取りの結果を最初から組み立て直す（重複を防ぐ）
+    let t = '';
+    for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+    sessionText = t;
+    $('interim').textContent = currentText();
+  };
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      recording = false;
+      setStatus('マイクまたは音声認識が許可されていません（設定でSiriと音声入力、マイクの許可を確認してください）');
+    }
+    // no-speech（無音）や aborted は onend 側で処理する
+  };
+  rec.onend = () => {
+    committed += sessionText;
+    sessionText = '';
+    if (recording) {
+      // 受験者がまだ「送信」を押していないのに止まった → 聞き取りを再開
+      try { startRecognition(); } catch (err) { recording = false; finishStop(); }
+    } else {
+      finishStop();
+    }
+  };
+  rec.start();
+}
+
+function finishStop() {
+  rec = null;
+  if (onStopped) { const f = onStopped; onStopped = null; f(); }
+}
+
+function stopRecognition() {
+  return new Promise((resolve) => {
+    recording = false;
+    if (!rec) { resolve(); return; }
+    onStopped = resolve;
+    try { rec.stop(); } catch (err) { finishStop(); }
   });
+}
+
+function setBar(mode) {
+  // mode: 'idle'（話す待ち） / 'recording'（話している） / 'busy'（返答待ち・読み上げ中）
+  const talkBtn = $('talkBtn');
+  talkBtn.classList.toggle('sending', mode === 'recording');
+  talkBtn.textContent = mode === 'recording' ? '✅ 送信' : '🎤 話す';
+  talkBtn.disabled = mode === 'busy';
+  $('redoBtn').style.display = mode === 'recording' ? 'block' : 'none';
+  $('endBtn').style.display = mode === 'recording' ? 'none' : 'block';
+  $('endBtn').disabled = mode === 'busy';
 }
 
 // ---------- 画面操作 ----------
@@ -183,6 +236,7 @@ function start() {
   startedAt = Date.now();
   $('setup').style.display = 'none';
   $('bar').style.display = 'flex';
+  setBar('idle');
   $('sceneBanner').textContent = '場面：' + sceneLabel;
   $('sceneBanner').style.display = 'block';
   setStatus('電話が鳴っています。「話す」を押して電話に出てください');
@@ -190,17 +244,34 @@ function start() {
 
 async function talk() {
   if (busy) return;
+
+  // 1回目のタップ：聞き取り開始
+  if (!recording) {
+    committed = '';
+    sessionText = '';
+    $('interim').textContent = '';
+    recording = true;
+    setBar('recording');
+    setStatus('話してください。話し終えたら「送信」を押します');
+    try {
+      startRecognition();
+    } catch (err) {
+      recording = false;
+      setBar('idle');
+      setStatus('聞き取りを開始できませんでした：' + err.message);
+    }
+    return;
+  }
+
+  // 2回目のタップ：送信
   busy = true;
-  $('talkBtn').disabled = true;
-  $('talkBtn').classList.add('listening');
-  $('talkBtn').textContent = '🎤 聞き取り中…';
-  setStatus('話してください');
+  setBar('busy');
+  setStatus('送信しています…');
+  await stopRecognition();
+  const text = currentText();
+  $('interim').textContent = '';
 
   try {
-    const text = await listenOnce();
-    $('interim').textContent = '';
-    $('talkBtn').classList.remove('listening');
-    $('talkBtn').textContent = '🎤 話す';
     if (!text) { setStatus('聞き取れませんでした。もう一度「話す」を押してください'); return; }
 
     addMessage('staff', text);
@@ -208,7 +279,7 @@ async function talk() {
 
     setStatus('相手が返答を考えています…');
     const r = await callGas({ action: 'reply', passcode: $('pass').value, scenario, variant, history });
-    if (!r.ok) { history.pop(); setStatus('エラー：' + r.error); return; }
+    if (!r.ok) { history.pop(); $('log').lastChild.remove(); setStatus('エラー：' + r.error + '（もう一度話してください）'); return; }
 
     addMessage('patient', r.text);
     history.push({ role: 'patient', text: r.text });
@@ -216,16 +287,23 @@ async function talk() {
     await speak(r.text);
     setStatus('「話す」を押して返答してください');
   } catch (err) {
-    const msg = err.message === 'not-allowed'
-      ? 'マイクまたは音声認識が許可されていません（設定でSiriと音声入力、マイクの許可を確認してください）'
-      : 'エラー：' + err.message;
-    setStatus(msg);
+    setStatus('エラー：' + err.message);
   } finally {
     busy = false;
-    $('talkBtn').disabled = false;
-    $('talkBtn').classList.remove('listening');
-    $('talkBtn').textContent = '🎤 話す';
+    setBar('idle');
   }
+}
+
+// 話している途中で言い直したいとき：今の発言を捨てて、聞き取りをやり直す
+async function redo() {
+  if (!recording) return;
+  await stopRecognition();
+  committed = '';
+  sessionText = '';
+  $('interim').textContent = '';
+  recording = true;
+  setStatus('もう一度話してください。話し終えたら「送信」を押します');
+  try { startRecognition(); } catch (err) { recording = false; setBar('idle'); }
 }
 
 // 文字を安全に入れた要素を作る小さな関数
@@ -297,6 +375,7 @@ async function end() {
 
 $('startBtn').addEventListener('click', start);
 $('talkBtn').addEventListener('click', talk);
+$('redoBtn').addEventListener('click', redo);
 $('endBtn').addEventListener('click', end);
 </script>
 </body>
