@@ -24,13 +24,17 @@
   #talkBtn.listening { background: #e65100; }
   #endBtn { flex: 1; background: #b3261e; }
   #interim { color: #888; font-size: .9rem; min-height: 1.4em; margin-top: 6px; }
+  #scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .scene { background: #fff; color: #222; border: 2px solid #ccc; padding: 14px 8px; font-size: 1rem; }
+  .scene.selected { border-color: #1a7f4b; background: #dff1e7; font-weight: bold; }
+  #sceneBanner { display: none; margin-top: 8px; padding: 8px 12px; background: #e3ecf8; border-radius: 8px; font-size: .9rem; }
 </style>
 </head>
 <body>
 <main>
   <h1>電話応対トレーニング（無料版）</h1>
   <p class="note">
-    使い方：「開始」を押す →「話す」を押して話す（話し終えて少し黙ると自動で送信）→ 患者役が音声で返答 → また「話す」。<br>
+    使い方：場面を選んで「開始」を押す →「話す」を押して話す（話し終えて少し黙ると自動で送信）→ 相手役が音声で返答 → また「話す」。<br>
     iPhone・iPadはSafariで開いてください。設定でSiri（音声入力）を有効にしておく必要があります。<br>
     試作のため、本名や実在の患者情報は話さないでください。
   </p>
@@ -40,9 +44,18 @@
     <input id="name" autocomplete="name">
     <label for="pass">パスコード</label>
     <input id="pass" type="password">
+    <label>場面を選ぶ</label>
+    <!-- data-id は Code.gs の SCENARIOS の id と一致させる -->
+    <div id="scenes">
+      <button class="scene" data-id="shoshin">初診予約</button>
+      <button class="scene" data-id="saishin">再診・再初診予約</button>
+      <button class="scene" data-id="kyukan">再来院の急患</button>
+      <button class="scene" data-id="eigyo">営業電話</button>
+    </div>
     <button id="startBtn">開始</button>
   </div>
 
+  <div id="sceneBanner"></div>
   <div id="status">待機中</div>
   <div id="log"></div>
   <div id="interim"></div>
@@ -55,7 +68,7 @@
 
 <script>
 // ▼ GASを「ウェブアプリ」としてデプロイしたURLに書き換える
-const GAS_URL = 'https://script.google.com/macros/s/AKfycby51JY6Ozsvak0LDlAEssxP7s1Lhc4zsc9MRHD1ppsuGa6ShEDtqEQR7fZn5VE97w/exec';
+const GAS_URL = 'https://script.google.com/macros/s/XXXXXXXX/exec';
 
 const $ = (id) => document.getElementById(id);
 const setStatus = (t) => { $('status').textContent = t; };
@@ -65,6 +78,18 @@ let history = [];       // [{role:'staff'|'patient', text}]
 let startedAt = 0;
 let busy = false;       // 返答待ち・読み上げ中は話せないようにする
 let jaVoice = null;
+let scenario = null;    // 選んだ場面のid
+let sceneLabel = '';
+let variant = 0;        // 同じ場面の中のパターン（開始時にランダムに決める）
+
+document.querySelectorAll('.scene').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.scene').forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    scenario = btn.dataset.id;
+    sceneLabel = btn.textContent;
+  });
+});
 
 async function callGas(payload) {
   const res = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify(payload) });
@@ -76,7 +101,7 @@ function addMessage(role, text) {
   div.className = 'msg ' + role;
   const who = document.createElement('span');
   who.className = 'who';
-  who.textContent = role === 'staff' ? '受付（あなた）' : '患者（AI）';
+  who.textContent = role === 'staff' ? '受付（あなた）' : '相手（AI）';
   const body = document.createElement('span');
   body.textContent = text;
   div.append(who, body);
@@ -131,6 +156,8 @@ function listenOnce() {
 function start() {
   if (!SR) { setStatus('このブラウザは音声認識に対応していません（iPhone・iPadはSafariで開いてください）'); return; }
   if (!$('name').value.trim() || !$('pass').value) { setStatus('氏名とパスコードを入力してください'); return; }
+  if (!scenario) { setStatus('場面を選んでください'); return; }
+  variant = Math.floor(Math.random() * 1000);
 
   // iPhoneでは、最初の読み上げをボタン操作の中で行わないと音が出ないことがあるため、空の読み上げで準備する
   speechSynthesis.speak(new SpeechSynthesisUtterance(''));
@@ -140,6 +167,8 @@ function start() {
   startedAt = Date.now();
   $('setup').style.display = 'none';
   $('bar').style.display = 'flex';
+  $('sceneBanner').textContent = '場面：' + sceneLabel;
+  $('sceneBanner').style.display = 'block';
   setStatus('電話が鳴っています。「話す」を押して電話に出てください');
 }
 
@@ -161,13 +190,13 @@ async function talk() {
     addMessage('staff', text);
     history.push({ role: 'staff', text });
 
-    setStatus('患者が返答を考えています…');
-    const r = await callGas({ action: 'reply', passcode: $('pass').value, history });
+    setStatus('相手が返答を考えています…');
+    const r = await callGas({ action: 'reply', passcode: $('pass').value, scenario, variant, history });
     if (!r.ok) { history.pop(); setStatus('エラー：' + r.error); return; }
 
     addMessage('patient', r.text);
     history.push({ role: 'patient', text: r.text });
-    setStatus('患者が話しています…');
+    setStatus('相手が話しています…');
     await speak(r.text);
     setStatus('「話す」を押して返答してください');
   } catch (err) {
@@ -193,6 +222,8 @@ async function end() {
       passcode: $('pass').value,
       name: $('name').value.trim(),
       seconds: Math.round((Date.now() - startedAt) / 1000),
+      scenario,
+      variant,
       transcript: history
     });
     setStatus(r.ok ? '終了しました。記録を保存しました。' : '保存エラー：' + r.error);
@@ -200,6 +231,7 @@ async function end() {
     setStatus('保存エラー：' + err.message);
   }
   $('setup').style.display = 'block';
+  $('sceneBanner').style.display = 'none';
 }
 
 $('startBtn').addEventListener('click', start);
