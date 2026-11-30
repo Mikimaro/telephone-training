@@ -82,6 +82,13 @@
   .box { margin-top: 10px; padding: 10px 12px; border-radius: 8px; line-height: 1.5; font-size: .9rem; }
   .box.good { background: #dff1e7; }
   .box.improve { background: #fff4e0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+  .chip { background: #fff; color: #333; border: 1px solid #c7ccd1; border-radius: 18px; padding: 8px 14px; font-size: .9rem; }
+  .chip.common { border-style: dashed; }
+  .chip.active { background: #1a7f4b; border-color: #1a7f4b; color: #fff; font-weight: bold; }
+  .chip-sep { width: 100%; height: 0; }
+  details.ref { margin-top: 12px; }
+  details.ref summary { cursor: pointer; font-size: .85rem; color: #555; font-weight: bold; padding: 6px 0; }
   .crit { background: #fff; border-radius: 10px; padding: 12px 14px; margin: 8px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
   .crit-head { display: flex; justify-content: space-between; gap: 8px; font-weight: bold; }
   .crit-points { color: #1a7f4b; white-space: nowrap; }
@@ -169,9 +176,8 @@
   </div>
 
   <div id="criteriaTab" style="display:none">
-    <p class="hint" style="margin-top:0">採点は「全場面」の項目と、選んだ場面の項目を合わせて行われます。変更は次の採点から反映されます。</p>
-    <label for="critScene" style="margin-top:4px">場面</label>
-    <select id="critScene"></select>
+    <p class="hint" style="margin-top:0">各場面の採点は「全場面（共通）」の項目＋その場面の項目で行われます。編集したいほうを選んでください。変更は次の採点から反映されます。</p>
+    <div class="chips" id="critSceneTabs"></div>
     <div class="summary" id="critSummary"></div>
     <div class="row-buttons" style="margin-top:0">
       <button class="primary" id="critAddBtn">＋ 項目を追加</button>
@@ -502,13 +508,33 @@ function sceneOptions() {
   return opts;
 }
 
+let critSceneValue = '全場面';
+
+function critSceneLabel(value) {
+  if (value === '全場面') return '全場面（共通）';
+  const o = sceneOptions().find((x) => x.value === value);
+  return o ? o.label : value;
+}
+
+// 「全場面（共通）」と各場面を切り替えるボタン
 function fillCritScenes() {
-  const sel = $('critScene');
-  const prev = sel.value;
-  sel.innerHTML = '';
-  sceneOptions().forEach((o) => sel.appendChild(new Option(o.label, o.value)));
-  sel.appendChild(new Option('全場面（共通の項目）', '全場面'));
-  if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  const box = $('critSceneTabs');
+  const opts = sceneOptions();
+  if (critSceneValue !== '全場面' && !opts.some((o) => o.value === critSceneValue)) critSceneValue = '全場面';
+  box.innerHTML = '';
+  const add = (value, label, extra) => {
+    const b = el('button', 'chip' + (extra ? ' ' + extra : '') + (value === critSceneValue ? ' active' : ''), label);
+    b.addEventListener('click', () => {
+      critSceneValue = value;
+      closeCritEditor();
+      fillCritScenes();
+      renderCriteria();
+    });
+    box.appendChild(b);
+  };
+  add('全場面', '全場面（共通）', 'common');
+  box.appendChild(el('div', 'chip-sep'));
+  opts.forEach((o) => add(o.value, o.label));
 }
 
 // 選んだ場面に当てはまる項目（場面IDでも場面名でも書けるため、両方で探す）
@@ -522,20 +548,23 @@ function itemsFor(value) {
 function sum(list) { return list.reduce((a, c) => a + c.points, 0); }
 
 function renderCriteria() {
-  const value = $('critScene').value;
+  const value = critSceneValue;
   const common = itemsFor('全場面');
-  const own = value === '全場面' ? [] : itemsFor(value);
+  const own = value === '全場面' ? common : itemsFor(value);
+  const label = critSceneLabel(value);
+
   if (value === '全場面') {
-    $('critSummary').textContent = '全場面の共通項目：' + common.length + '項目・' + sum(common) + '点（どの場面の採点にも入ります）';
+    $('critSummary').textContent = '全場面（共通）：' + common.length + '項目・' + sum(common) + '点　※ここの項目は、全ての場面の採点に入ります';
+    $('critAddBtn').textContent = '＋ 全場面（共通）に項目を追加';
   } else {
-    $('critSummary').textContent = 'この場面の満点：全場面 ' + sum(common) + '点 ＋ この場面 ' + sum(own) + '点 ＝ ' + (sum(common) + sum(own)) + '点';
+    $('critSummary').textContent = label + 'の満点：共通 ' + sum(common) + '点 ＋ ' + label + ' ' + sum(own) + '点 ＝ ' + (sum(common) + sum(own)) + '点';
+    $('critAddBtn').textContent = '＋ ' + label + 'に項目を追加';
   }
 
   const box = $('critList');
   box.innerHTML = '';
-  const drawGroup = (title, list, editable) => {
-    box.appendChild(el('div', 'group-title', title));
-    if (!list.length) { box.appendChild(el('p', 'hint', '項目がありません。')); return; }
+  const drawItems = (parent, list, editable) => {
+    if (!list.length) { parent.appendChild(el('p', 'hint', '項目がありません。「＋」から追加してください。')); return; }
     list.forEach((c, i) => {
       const card = el('div', 'crit');
       const head = el('div', 'crit-head');
@@ -558,21 +587,26 @@ function renderCriteria() {
         a.append(up, down, ed, del);
         card.appendChild(a);
       }
-      box.appendChild(card);
+      parent.appendChild(card);
     });
   };
-  if (value === '全場面') {
-    drawGroup('全場面の共通項目', common, true);
-  } else {
-    const label = $('critScene').selectedOptions[0].textContent;
-    drawGroup(label + 'の項目', own, true);
-    drawGroup('全場面の共通項目（「全場面」を選ぶと編集できます）', common, false);
+
+  box.appendChild(el('div', 'group-title', label + 'の項目'));
+  drawItems(box, own, true);
+
+  if (value !== '全場面') {
+    // 共通項目は参考として折りたたんで表示（編集は「全場面（共通）」で）
+    const ref = el('details', 'ref');
+    ref.appendChild(el('summary', '', '参考：この場面にも入る共通項目（' + common.length + '項目・' + sum(common) + '点）'));
+    ref.appendChild(el('p', 'hint', '共通項目を直すときは、上の「全場面（共通）」を選んでください。'));
+    drawItems(ref, common, false);
+    box.appendChild(ref);
   }
 }
 
 function openCritEditor(c) {
-  critEditing = c ? Object.assign({}, c) : { key: '', scene: $('critScene').value };
-  $('critEditorTitle').textContent = c ? '項目を編集' : '項目を追加（' + $('critScene').selectedOptions[0].textContent + '）';
+  critEditing = c ? Object.assign({}, c) : { key: '', scene: critSceneValue };
+  $('critEditorTitle').textContent = (c ? '項目を編集' : '項目を追加') + '（' + critSceneLabel(c ? critSceneValue : critSceneValue) + '）';
   $('cItem').value = c ? c.item : '';
   $('cPoints').value = c ? c.points : '';
   $('cGuide').value = c ? c.guide : '';
@@ -639,7 +673,6 @@ async function moveCriterion(c, dir) {
   }
 }
 
-$('critScene').addEventListener('change', () => { closeCritEditor(); renderCriteria(); });
 $('critAddBtn').addEventListener('click', () => openCritEditor(null));
 $('critReloadBtn').addEventListener('click', loadCriteria);
 $('critSaveBtn').addEventListener('click', saveCriterion);
