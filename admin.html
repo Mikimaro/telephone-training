@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>電話応対トレーニング 管理画面</title>
+<style>
+  body { font-family: -apple-system, "Hiragino Sans", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 16px 80px; }
+  h1 { font-size: 1.2rem; display: flex; align-items: center; gap: 8px; }
+  h1 .tag { font-size: .7rem; background: #37474f; color: #fff; padding: 2px 8px; border-radius: 10px; font-weight: normal; }
+  label { display: block; margin: 14px 0 4px; font-size: .9rem; font-weight: bold; }
+  .hint { font-size: .8rem; color: #666; margin: 2px 0 0; line-height: 1.5; }
+  input[type=text], input[type=password], select, textarea {
+    width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 1rem;
+    border: 1px solid #ccc; border-radius: 8px; background: #fff; font-family: inherit;
+  }
+  textarea { min-height: 180px; line-height: 1.6; }
+  button { padding: 10px 16px; font-size: .95rem; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; }
+  button:disabled { opacity: .5; cursor: default; }
+  .primary { background: #1a7f4b; color: #fff; }
+  .secondary { background: #fff; color: #333; border: 1px solid #bbb; }
+  .danger { background: #fff; color: #b3261e; border: 1px solid #e0b4b0; }
+  .link { background: none; color: #1565c0; padding: 6px 0; }
+  #status { margin: 12px 0; padding: 10px 12px; background: #fff; border-radius: 8px; font-size: .9rem; min-height: 1.2em; }
+  #status:empty { display: none; }
+  #status.error { background: #fdecea; color: #8c1d18; }
+  #status.ok { background: #dff1e7; color: #0f5132; }
+
+  .scene { background: #fff; border-radius: 12px; padding: 14px 16px; margin: 16px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .scene-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .scene-head h2 { font-size: 1.05rem; margin: 0; }
+  .scene-id { font-size: .75rem; color: #888; }
+  .pattern { border-top: 1px solid #eee; padding: 12px 0; }
+  .pattern.off { opacity: .55; }
+  .pattern-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .pattern-name { font-weight: bold; }
+  .pattern-role { margin-top: 4px; font-size: .9rem; }
+  .pattern-sit { margin-top: 4px; font-size: .85rem; color: #555; white-space: pre-wrap; line-height: 1.5;
+                 display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .pattern-actions { display: flex; gap: 8px; margin-top: 8px; }
+  .switch { display: flex; align-items: center; gap: 6px; font-size: .85rem; white-space: nowrap; }
+  .switch input { width: 20px; height: 20px; }
+
+  #editor { display: none; background: #fff; border-radius: 12px; padding: 16px; margin: 16px 0; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  #editor h2 { font-size: 1.1rem; margin: 0 0 4px; }
+  .row-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  #preview { display: none; margin-top: 12px; padding: 12px; background: #f1f5fb; border-radius: 8px; font-size: .9rem; line-height: 1.6; }
+  .tips { background: #fffbe6; border-radius: 8px; padding: 10px 12px; font-size: .82rem; line-height: 1.6; margin-top: 8px; }
+  .tips ul { margin: 4px 0 0; padding-left: 1.2em; }
+  .mini-spin { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid #cfd8dc; border-top-color: #1a7f4b; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>電話応対トレーニング <span class="tag">管理画面</span></h1>
+
+  <div id="login">
+    <p class="hint">相手役（患者・営業など）の人物や状況を、場面ごとに設定します。変更はすぐにスタッフ用の画面に反映されます。</p>
+    <label for="adminPass">管理用パスコード</label>
+    <input id="adminPass" type="password" autocomplete="current-password">
+    <div class="row-buttons"><button class="primary" id="loginBtn">ログイン</button></div>
+  </div>
+
+  <div id="status"></div>
+
+  <div id="main" style="display:none">
+    <div class="row-buttons" style="margin-top:0">
+      <button class="primary" id="newSceneBtn">＋ 新しい場面を追加</button>
+      <button class="secondary" id="reloadBtn">最新の状態に更新</button>
+    </div>
+
+    <div id="editor">
+      <h2 id="editorTitle">パターンを編集</h2>
+      <p class="hint">同じ場面に複数のパターンがあると、テスト開始時に「使う」になっているものからランダムに1つ選ばれます。</p>
+
+      <label for="fSceneLabel">場面名</label>
+      <input id="fSceneLabel" type="text" maxlength="40" placeholder="例：初診予約">
+      <p class="hint" id="sceneLabelHint">場面名を変えると、同じ場面の全パターンの場面名が変わります。</p>
+
+      <label for="fName">パターン名</label>
+      <input id="fName" type="text" maxlength="40" placeholder="例：痛みあり・平日夜希望">
+      <p class="hint">管理用の名前です。記録の「パターン」欄に残ります。</p>
+
+      <label for="fRole">役（人物）</label>
+      <textarea id="fRole" maxlength="300" style="min-height:70px" placeholder="例：患者・佐藤健一（38歳・会社員）。この医院にかかるのは初めて。"></textarea>
+
+      <label for="fSituation">状況</label>
+      <textarea id="fSituation" maxlength="2000" placeholder="・2〜3日前から右上の奥歯が痛む。&#10;・平日は19時まで仕事。土曜の午前を希望。&#10;・保険証の種類は聞かれたら答える。"></textarea>
+      <div class="tips">
+        書き方のコツ
+        <ul>
+          <li>1行に1つずつ「・」で書くと、AIが守りやすくなります。</li>
+          <li>受付に聞かれて初めて答えてほしいことは「（聞かれたら答える）」と書き添えます。</li>
+          <li>受付が確認すべき情報（希望日時、症状、持ち物の質問など）を入れておくと、採点で差が出やすくなります。</li>
+          <li>本名や実在の患者情報は書かないでください。</li>
+        </ul>
+      </div>
+
+      <label class="switch" style="margin-top:14px"><input type="checkbox" id="fEnabled" checked> このパターンを使う</label>
+
+      <div class="row-buttons">
+        <button class="secondary" id="previewBtn">最初の一言を試す</button>
+        <button class="primary" id="saveBtn">保存</button>
+        <button class="secondary" id="cancelBtn">キャンセル</button>
+      </div>
+      <div id="preview"></div>
+    </div>
+
+    <div id="list"></div>
+
+    <p class="hint" style="margin-top:24px">
+      新しい場面を作ったときは、スプレッドシートの「採点基準」シートに、その場面名で評価項目を追加してください。
+      追加しない場合は「全場面」の項目だけで採点されます。
+    </p>
+  </div>
+</main>
+
+<script>
+// ▼ GASを「ウェブアプリ」としてデプロイしたURL（スタッフ用画面と同じ）
+const GAS_URL = 'https://script.google.com/macros/s/AKfycby51JY6Ozsvak0LDlAEssxP7s1Lhc4zsc9MRHD1ppsuGa6ShEDtqEQR7fZn5VE97w/exec';
+
+const $ = (id) => document.getElementById(id);
+let adminPasscode = '';
+let patterns = [];
+let editing = null;   // 編集中のパターン（新規なら key が空）
+
+function setStatus(text, kind) {
+  const st = $('status');
+  st.className = kind || '';
+  st.textContent = text;
+}
+function setWaiting(text) {
+  const st = $('status');
+  st.className = '';
+  st.textContent = '';
+  const sp = document.createElement('span');
+  sp.className = 'mini-spin';
+  st.append(sp, document.createTextNode(text));
+}
+
+async function callGas(payload) {
+  const res = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify(Object.assign({ adminPasscode }, payload)) });
+  return res.json();
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// ---------- ログイン ----------
+async function login() {
+  adminPasscode = $('adminPass').value;
+  if (!adminPasscode) { setStatus('管理用パスコードを入れてください', 'error'); return; }
+  const ok = await reload();
+  if (ok) {
+    $('login').style.display = 'none';
+    $('main').style.display = 'block';
+    try { sessionStorage.setItem('adminPass', adminPasscode); } catch (e) {}
+  }
+}
+
+async function reload() {
+  setWaiting('読み込んでいます…');
+  try {
+    const r = await callGas({ action: 'adminList' });
+    if (!r.ok) { setStatus(r.error, 'error'); return false; }
+    patterns = r.patterns;
+    render();
+    setStatus('');
+    return true;
+  } catch (err) {
+    setStatus('読み込めませんでした：' + err.message, 'error');
+    return false;
+  }
+}
+
+// ---------- 一覧 ----------
+function scenesInOrder() {
+  const order = [];
+  const map = {};
+  patterns.forEach((p) => {
+    if (!map[p.sceneId]) { map[p.sceneId] = { id: p.sceneId, label: p.sceneLabel, items: [] }; order.push(map[p.sceneId]); }
+    map[p.sceneId].items.push(p);
+  });
+  return order;
+}
+
+function render() {
+  const list = $('list');
+  list.innerHTML = '';
+  const scenes = scenesInOrder();
+  if (scenes.length === 0) {
+    list.appendChild(el('p', 'hint', 'まだ場面がありません。「新しい場面を追加」から作ってください。'));
+    return;
+  }
+  scenes.forEach((sc) => {
+    const box = el('div', 'scene');
+    const head = el('div', 'scene-head');
+    const h = el('h2', '', sc.label);
+    const usable = sc.items.filter((p) => p.enabled).length;
+    head.append(h, el('span', 'scene-id', '使うパターン ' + usable + ' / ' + sc.items.length + '　ID：' + sc.id));
+    box.appendChild(head);
+    if (usable === 0) box.appendChild(el('p', 'hint', '「使う」パターンがないため、この場面はスタッフ画面に表示されません。'));
+
+    sc.items.forEach((p) => {
+      const row = el('div', 'pattern' + (p.enabled ? '' : ' off'));
+      const ph = el('div', 'pattern-head');
+      ph.appendChild(el('span', 'pattern-name', p.name || '（名前なし）'));
+      const sw = el('label', 'switch');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = p.enabled;
+      cb.addEventListener('change', () => toggleEnabled(p, cb.checked, cb));
+      sw.append(cb, document.createTextNode('使う'));
+      ph.appendChild(sw);
+      row.appendChild(ph);
+      row.appendChild(el('div', 'pattern-role', '役：' + p.role));
+      row.appendChild(el('div', 'pattern-sit', p.situation));
+      const actions = el('div', 'pattern-actions');
+      const editBtn = el('button', 'secondary', '編集');
+      editBtn.addEventListener('click', () => openEditor(p));
+      const delBtn = el('button', 'danger', '削除');
+      delBtn.addEventListener('click', () => removePattern(p));
+      actions.append(editBtn, delBtn);
+      row.appendChild(actions);
+      box.appendChild(row);
+    });
+
+    const addBtn = el('button', 'link', '＋ この場面にパターンを追加');
+    addBtn.addEventListener('click', () => openEditor({ key: '', sceneId: sc.id, sceneLabel: sc.label, name: '', role: '', situation: '', enabled: true }));
+    box.appendChild(addBtn);
+    list.appendChild(box);
+  });
+}
+
+// ---------- 編集 ----------
+function openEditor(p) {
+  editing = Object.assign({}, p);
+  const isNewScene = !p.sceneId;
+  $('editorTitle').textContent = p.key ? 'パターンを編集' : (isNewScene ? '新しい場面を追加' : 'パターンを追加（' + p.sceneLabel + '）');
+  $('sceneLabelHint').style.display = isNewScene ? 'none' : 'block';
+  $('fSceneLabel').value = p.sceneLabel || '';
+  $('fName').value = p.name || '';
+  $('fRole').value = p.role || '';
+  $('fSituation').value = p.situation || '';
+  $('fEnabled').checked = p.enabled !== false;
+  $('preview').style.display = 'none';
+  $('editor').style.display = 'block';
+  $('editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('fSceneLabel').focus();
+}
+
+function closeEditor() {
+  editing = null;
+  $('editor').style.display = 'none';
+}
+
+function formValue() {
+  return {
+    key: editing.key || '',
+    sceneId: editing.sceneId || '',
+    sceneLabel: $('fSceneLabel').value.trim(),
+    name: $('fName').value.trim(),
+    role: $('fRole').value.trim(),
+    situation: $('fSituation').value.trim(),
+    enabled: $('fEnabled').checked
+  };
+}
+
+async function save() {
+  const p = formValue();
+  if (!p.sceneLabel || !p.role || !p.situation) { setStatus('場面名・役・状況を入れてください', 'error'); return; }
+  // 新しい場面で、同じ名前の場面がすでにあれば、その場面に追加する
+  if (!p.sceneId) {
+    const same = patterns.find((x) => x.sceneLabel === p.sceneLabel);
+    if (same) p.sceneId = same.sceneId;
+  }
+  $('saveBtn').disabled = true;
+  setWaiting('保存しています…');
+  try {
+    const r = await callGas({ action: 'adminSave', pattern: p });
+    if (!r.ok) { setStatus(r.error, 'error'); return; }
+    closeEditor();
+    await reload();
+    setStatus('保存しました。スタッフ用画面に反映されています。', 'ok');
+  } catch (err) {
+    setStatus('保存できませんでした：' + err.message, 'error');
+  } finally {
+    $('saveBtn').disabled = false;
+  }
+}
+
+async function toggleEnabled(p, enabled, cb) {
+  cb.disabled = true;
+  setWaiting('保存しています…');
+  try {
+    const r = await callGas({ action: 'adminSave', pattern: Object.assign({}, p, { enabled }) });
+    if (!r.ok) { cb.checked = !enabled; setStatus(r.error, 'error'); return; }
+    await reload();
+    setStatus(enabled ? '「' + (p.name || p.sceneLabel) + '」を使うようにしました' : '「' + (p.name || p.sceneLabel) + '」を使わないようにしました', 'ok');
+  } catch (err) {
+    cb.checked = !enabled;
+    setStatus('保存できませんでした：' + err.message, 'error');
+  } finally {
+    cb.disabled = false;
+  }
+}
+
+async function removePattern(p) {
+  const msg = '「' + p.sceneLabel + '」の「' + (p.name || '名前なし') + '」を削除します。元に戻せません。よろしいですか？\n（一時的に外すだけなら「使う」のチェックを外してください）';
+  if (!confirm(msg)) return;
+  setWaiting('削除しています…');
+  try {
+    const r = await callGas({ action: 'adminDelete', key: p.key });
+    if (!r.ok) { setStatus(r.error, 'error'); return; }
+    if (editing && editing.key === p.key) closeEditor();
+    await reload();
+    setStatus('削除しました', 'ok');
+  } catch (err) {
+    setStatus('削除できませんでした：' + err.message, 'error');
+  }
+}
+
+async function preview() {
+  const p = formValue();
+  if (!p.role || !p.situation) { setStatus('役と状況を入れてから試してください', 'error'); return; }
+  const box = $('preview');
+  box.style.display = 'block';
+  box.textContent = '';
+  const sp = el('span', 'mini-spin');
+  box.append(sp, document.createTextNode('相手役が考えています…'));
+  $('previewBtn').disabled = true;
+  try {
+    const r = await callGas({ action: 'adminPreview', pattern: p });
+    box.textContent = '';
+    if (!r.ok) { box.textContent = 'エラー：' + r.error; return; }
+    box.append(el('div', 'hint', '受付：' + r.greeting), el('div', '', '相手：' + r.text));
+    try {
+      const u = new SpeechSynthesisUtterance(r.text);
+      u.lang = 'ja-JP';
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  } catch (err) {
+    box.textContent = 'エラー：' + err.message;
+  } finally {
+    $('previewBtn').disabled = false;
+  }
+}
+
+$('loginBtn').addEventListener('click', login);
+$('adminPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+$('reloadBtn').addEventListener('click', reload);
+$('newSceneBtn').addEventListener('click', () => openEditor({ key: '', sceneId: '', sceneLabel: '', name: 'パターン1', role: '', situation: '', enabled: true }));
+$('saveBtn').addEventListener('click', save);
+$('cancelBtn').addEventListener('click', closeEditor);
+$('previewBtn').addEventListener('click', preview);
+
+// 同じタブで開き直したときは、パスコードの入力を省く（タブを閉じると消える）
+try {
+  const saved = sessionStorage.getItem('adminPass');
+  if (saved) { $('adminPass').value = saved; login(); }
+} catch (e) {}
+</script>
+</body>
+</html>

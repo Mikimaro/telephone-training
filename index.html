@@ -29,6 +29,7 @@
   #interim:not(:empty) { padding: 10px; }
   #interim:empty { display: none; }
   #interim { color: #888; font-size: .9rem; min-height: 1.4em; margin-top: 6px; }
+  #scenes .note { grid-column: 1 / -1; }
   #scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .scene { background: #fff; color: #222; border: 2px solid #ccc; padding: 14px 8px; font-size: 1rem; }
   .scene.selected { border-color: #1a7f4b; background: #dff1e7; font-weight: bold; }
@@ -76,13 +77,8 @@
     <label for="pass">パスコード</label>
     <input id="pass" type="password">
     <label>場面を選ぶ</label>
-    <!-- data-id は Code.gs の SCENARIOS の id と一致させる -->
-    <div id="scenes">
-      <button class="scene" data-id="shoshin">初診予約</button>
-      <button class="scene" data-id="saishin">再診・再初診予約</button>
-      <button class="scene" data-id="kyukan">再来院の急患</button>
-      <button class="scene" data-id="eigyo">営業電話</button>
-    </div>
+    <!-- 場面の一覧は、管理画面で設定した内容を読み込んで表示する -->
+    <div id="scenes"><p class="note">場面を読み込んでいます…</p></div>
     <button id="startBtn">開始</button>
   </div>
 
@@ -148,14 +144,37 @@ let scenario = null;    // 選んだ場面のid
 let sceneLabel = '';
 let variant = 0;        // 同じ場面の中のパターン（開始時にランダムに決める）
 
-document.querySelectorAll('.scene').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.scene').forEach((b) => b.classList.remove('selected'));
-    btn.classList.add('selected');
-    scenario = btn.dataset.id;
-    sceneLabel = btn.textContent;
-  });
-});
+// 場面の一覧を読み込んでボタンを作る
+async function loadScenes() {
+  const box = $('scenes');
+  try {
+    const r = await callGas({ action: 'scenes' });
+    if (!r.ok) throw new Error(r.error);
+    box.innerHTML = '';
+    if (r.scenes.length === 0) {
+      box.appendChild(Object.assign(document.createElement('p'), { className: 'note', textContent: '使える場面がありません。管理画面で場面を設定してください。' }));
+      return;
+    }
+    r.scenes.forEach((sc) => {
+      const btn = document.createElement('button');
+      btn.className = 'scene';
+      btn.textContent = sc.label;
+      btn.addEventListener('click', () => {
+        box.querySelectorAll('.scene').forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        scenario = sc.id;
+        sceneLabel = sc.label;
+      });
+      box.appendChild(btn);
+    });
+  } catch (err) {
+    box.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'note';
+    p.textContent = '場面を読み込めませんでした（' + err.message + '）。ページを読み込み直してください。';
+    box.appendChild(p);
+  }
+}
 
 async function callGas(payload) {
   const res = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify(payload) });
@@ -427,6 +446,7 @@ $('startBtn').addEventListener('click', start);
 $('talkBtn').addEventListener('click', talk);
 $('redoBtn').addEventListener('click', redo);
 $('endBtn').addEventListener('click', end);
+loadScenes();
 </script>
 </body>
 </html>
