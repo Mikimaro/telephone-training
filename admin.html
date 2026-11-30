@@ -51,6 +51,42 @@
   .tips ul { margin: 4px 0 0; padding-left: 1.2em; }
   .mini-spin { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid #cfd8dc; border-top-color: #1a7f4b; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  /* タブ */
+  .tabs { display: flex; gap: 4px; margin: 4px 0 12px; border-bottom: 2px solid #dfe3e8; }
+  .tab { background: none; border-radius: 8px 8px 0 0; padding: 10px 16px; color: #555; font-weight: bold; }
+  .tab.active { background: #fff; color: #1a7f4b; box-shadow: 0 -2px 0 #1a7f4b inset; }
+  /* 受験記録 */
+  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .summary { margin: 12px 0; padding: 10px 12px; background: #fff; border-radius: 8px; font-size: .9rem; }
+  .rec { display: block; width: 100%; text-align: left; background: #fff; border-radius: 10px; padding: 12px 14px; margin: 8px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); color: #222; }
+  .rec-top { display: flex; justify-content: space-between; gap: 8px; }
+  .rec-name { font-weight: bold; }
+  .rec-date { font-size: .8rem; color: #777; }
+  .rec-scene { font-size: .85rem; color: #555; margin-top: 2px; }
+  .bar { height: 8px; background: #eceff1; border-radius: 4px; margin-top: 8px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: #1a7f4b; }
+  .bar.mid > span { background: #f9a825; }
+  .bar.low > span { background: #c62828; }
+  .rec-score { font-weight: bold; font-size: 1.05rem; white-space: nowrap; }
+  /* 詳細 */
+  #detail { display: none; }
+  .detail-card { background: #fff; border-radius: 12px; padding: 16px; margin: 12px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .detail-card h3 { font-size: 1rem; margin: 0 0 8px; }
+  .total { font-size: 2rem; font-weight: bold; color: #1a7f4b; }
+  .total small { font-size: 1rem; color: #666; font-weight: normal; }
+  .item { border-top: 1px solid #eee; padding: 8px 0; }
+  .item-head { display: flex; justify-content: space-between; font-weight: bold; font-size: .95rem; }
+  .item-score.full { color: #1a7f4b; }
+  .item-score.zero { color: #b3261e; }
+  .item-reason { font-size: .85rem; color: #444; margin-top: 2px; line-height: 1.5; }
+  .box { margin-top: 10px; padding: 10px 12px; border-radius: 8px; line-height: 1.5; font-size: .9rem; }
+  .box.good { background: #dff1e7; }
+  .box.improve { background: #fff4e0; }
+  .chat { display: flex; flex-direction: column; gap: 8px; }
+  .bubble { max-width: 82%; padding: 9px 12px; border-radius: 14px; line-height: 1.5; font-size: .92rem; white-space: pre-wrap; }
+  .bubble .who { display: block; font-size: .7rem; color: #666; margin-bottom: 2px; }
+  .bubble.staff { align-self: flex-end; background: #dff1e7; border-bottom-right-radius: 4px; }
+  .bubble.patient { align-self: flex-start; background: #f1f3f4; border-bottom-left-radius: 4px; }
 </style>
 </head>
 <body>
@@ -67,6 +103,12 @@
   <div id="status"></div>
 
   <div id="main" style="display:none">
+    <div class="tabs">
+      <button class="tab active" data-tab="scenesTab">場面設定</button>
+      <button class="tab" data-tab="resultsTab">受験記録</button>
+    </div>
+
+  <div id="scenesTab">
     <div class="row-buttons" style="margin-top:0">
       <button class="primary" id="newSceneBtn">＋ 新しい場面を追加</button>
       <button class="secondary" id="reloadBtn">最新の状態に更新</button>
@@ -115,6 +157,23 @@
       新しい場面を作ったときは、スプレッドシートの「採点基準」シートに、その場面名で評価項目を追加してください。
       追加しない場合は「全場面」の項目だけで採点されます。
     </p>
+  </div>
+
+  <div id="resultsTab" style="display:none">
+    <div id="resultList">
+      <div class="filters">
+        <select id="filterName"><option value="">全員</option></select>
+        <select id="filterScene"><option value="">全場面</option></select>
+      </div>
+      <div class="row-buttons" style="margin-top:8px"><button class="secondary" id="reloadResultsBtn">最新の記録を読み込む</button></div>
+      <div class="summary" id="resultSummary"></div>
+      <div id="records"></div>
+    </div>
+    <div id="detail">
+      <button class="secondary" id="backBtn">← 一覧に戻る</button>
+      <div id="detailBody"></div>
+    </div>
+  </div>
   </div>
 </main>
 
@@ -353,6 +412,155 @@ async function preview() {
     $('previewBtn').disabled = false;
   }
 }
+
+// ---------- タブ ----------
+let results = null;
+document.querySelectorAll('.tab').forEach((t) => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
+    $('scenesTab').style.display = t.dataset.tab === 'scenesTab' ? 'block' : 'none';
+    $('resultsTab').style.display = t.dataset.tab === 'resultsTab' ? 'block' : 'none';
+    setStatus('');
+    if (t.dataset.tab === 'resultsTab' && results === null) loadResults();
+  });
+});
+
+// ---------- 受験記録 ----------
+function fmtDate(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  return d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+function fmtSec(sec) {
+  const m = Math.floor(sec / 60), s2 = sec % 60;
+  return m ? m + '分' + s2 + '秒' : s2 + '秒';
+}
+
+async function loadResults() {
+  setWaiting('受験記録を読み込んでいます…');
+  try {
+    const r = await callGas({ action: 'adminResults', limit: 300 });
+    if (!r.ok) { setStatus(r.error, 'error'); return; }
+    results = r.results;
+    fillFilters();
+    renderResults();
+    showList();
+    setStatus('');
+  } catch (err) {
+    setStatus('読み込めませんでした：' + err.message, 'error');
+  }
+}
+
+function fillFilters() {
+  const keep = (sel) => sel.value;
+  const nameSel = $('filterName'), sceneSel = $('filterScene');
+  const n0 = keep(nameSel), s0 = keep(sceneSel);
+  const names = [...new Set(results.map((x) => x.name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
+  const scenes = [...new Set(results.map((x) => x.scene).filter(Boolean))];
+  nameSel.innerHTML = '';
+  nameSel.appendChild(new Option('全員', ''));
+  names.forEach((n) => nameSel.appendChild(new Option(n, n)));
+  sceneSel.innerHTML = '';
+  sceneSel.appendChild(new Option('全場面', ''));
+  scenes.forEach((n) => sceneSel.appendChild(new Option(n, n)));
+  if (names.includes(n0)) nameSel.value = n0;
+  if (scenes.includes(s0)) sceneSel.value = s0;
+}
+
+function filtered() {
+  const n = $('filterName').value, sc = $('filterScene').value;
+  return results.filter((x) => (!n || x.name === n) && (!sc || x.scene === sc));
+}
+
+function renderResults() {
+  const list = filtered();
+  const scored = list.filter((x) => x.total !== null && x.max);
+  const avg = scored.length ? Math.round(scored.reduce((a, x) => a + x.total / x.max * 100, 0) / scored.length) : null;
+  $('resultSummary').textContent = list.length + '件' + (avg !== null ? '　平均 ' + avg + '点（100点換算）' : '') +
+    (results.length >= 300 ? '　※新しい順に300件まで表示' : '');
+
+  const box = $('records');
+  box.innerHTML = '';
+  if (list.length === 0) { box.appendChild(el('p', 'hint', '記録がありません。')); return; }
+  list.forEach((x) => {
+    const b = el('button', 'rec');
+    const top = el('div', 'rec-top');
+    const left = el('div');
+    left.append(el('div', 'rec-name', x.name || '（ニックネームなし）'), el('div', 'rec-date', fmtDate(x.date)));
+    const score = x.total !== null ? x.total + ' / ' + x.max : '採点なし';
+    top.append(left, el('div', 'rec-score', score));
+    b.appendChild(top);
+    b.appendChild(el('div', 'rec-scene', x.scene + (x.pattern ? '（' + x.pattern + '）' : '') + '　' + fmtSec(x.seconds)));
+    if (x.total !== null && x.max) {
+      const pct = Math.round(x.total / x.max * 100);
+      const bar = el('div', 'bar' + (pct < 50 ? ' low' : pct < 80 ? ' mid' : ''));
+      const fill = el('span');
+      fill.style.width = pct + '%';
+      bar.appendChild(fill);
+      b.appendChild(bar);
+    }
+    b.addEventListener('click', () => showDetail(x));
+    box.appendChild(b);
+  });
+}
+
+function showList() {
+  $('detail').style.display = 'none';
+  $('resultList').style.display = 'block';
+}
+
+function showDetail(x) {
+  const body = $('detailBody');
+  body.innerHTML = '';
+
+  const info = el('div', 'detail-card');
+  info.appendChild(el('h3', '', (x.name || '（ニックネームなし）') + '　' + x.scene));
+  info.appendChild(el('div', 'hint', fmtDate(x.date) + '　会話時間 ' + fmtSec(x.seconds) + (x.pattern ? '　' + x.pattern : '')));
+  body.appendChild(info);
+
+  const sc = el('div', 'detail-card');
+  sc.appendChild(el('h3', '', '採点結果'));
+  if (x.total !== null) {
+    const t = el('div', 'total', x.total + ' ');
+    t.appendChild(el('small', '', '/ ' + x.max + '点'));
+    sc.appendChild(t);
+    x.items.forEach((i) => {
+      const row = el('div', 'item');
+      const head = el('div', 'item-head');
+      head.appendChild(el('span', '', i.item));
+      head.appendChild(el('span', i.score === i.points ? 'item-score full' : (i.score === 0 ? 'item-score zero' : 'item-score'), i.score + ' / ' + i.points));
+      row.append(head, el('div', 'item-reason', i.reason));
+      sc.appendChild(row);
+    });
+    if (x.good) sc.appendChild(el('div', 'box good', 'よかった点：' + x.good));
+    if (x.improve) sc.appendChild(el('div', 'box improve', '次に意識すること：' + x.improve));
+  } else {
+    sc.appendChild(el('p', '', x.scoreError || '採点されていません'));
+  }
+  body.appendChild(sc);
+
+  const chatCard = el('div', 'detail-card');
+  chatCard.appendChild(el('h3', '', 'やり取り'));
+  const chat = el('div', 'chat');
+  if (!x.transcript.length) chat.appendChild(el('p', 'hint', '会話の記録がありません。'));
+  x.transcript.forEach((m) => {
+    const bub = el('div', 'bubble ' + (m.role === 'staff' ? 'staff' : 'patient'));
+    bub.appendChild(el('span', 'who', m.role === 'staff' ? '受付（' + (x.name || '受験者') + '）' : '相手（AI）'));
+    bub.appendChild(document.createTextNode(m.text));
+    chat.appendChild(bub);
+  });
+  chatCard.appendChild(chat);
+  body.appendChild(chatCard);
+
+  $('resultList').style.display = 'none';
+  $('detail').style.display = 'block';
+  window.scrollTo({ top: 0 });
+}
+
+$('filterName').addEventListener('change', renderResults);
+$('filterScene').addEventListener('change', renderResults);
+$('reloadResultsBtn').addEventListener('click', loadResults);
+$('backBtn').addEventListener('click', showList);
 
 $('loginBtn').addEventListener('click', login);
 $('adminPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
