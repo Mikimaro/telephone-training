@@ -202,6 +202,59 @@ function pickVoice() {
 speechSynthesis.onvoiceschanged = pickVoice;
 pickVoice();
 
+// ---------- Geminiの音声を再生する ----------
+// iPhoneでは、ボタンを押したときに音の再生を「許可」しておかないと、あとから音が出ないことがあるため、
+// 開始ボタンを押したときに unlockAudio() を呼んでおく
+let audioCtx = null;
+function unlockAudio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const b = audioCtx.createBuffer(1, 1, 22050);
+    const src = audioCtx.createBufferSource();
+    src.buffer = b;
+    src.connect(audioCtx.destination);
+    src.start(0);
+  } catch (e) {}
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+// WAVならそのまま、ヘッダーのない生のPCM（16bit）なら数値に直して再生する
+async function playGeminiAudio(b64, mime) {
+  if (!audioCtx) unlockAudio();
+  if (!audioCtx) throw new Error('この端末では音声を再生できません');
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  const bytes = base64ToBytes(b64);
+  const isWav = /wav/i.test(mime || '') || (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46);
+  let buffer;
+  if (isWav) {
+    buffer = await new Promise((resolve, reject) => audioCtx.decodeAudioData(bytes.buffer.slice(0), resolve, reject));
+  } else {
+    const m = /rate=(\d+)/i.exec(mime || '');
+    const rate = m ? Number(m[1]) : 24000;
+    const n = Math.floor(bytes.length / 2);
+    const view = new DataView(bytes.buffer);
+    buffer = audioCtx.createBuffer(1, n, rate);
+    const ch = buffer.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
+  }
+  return new Promise((resolve) => {
+    const src = audioCtx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(audioCtx.destination);
+    src.onended = resolve;
+    src.start(0);
+  });
+}
+
 function speak(text) {
   return new Promise((resolve) => {
     const u = new SpeechSynthesisUtterance(text);
@@ -294,6 +347,7 @@ function start() {
 
   // iPhoneでは、最初の読み上げをボタン操作の中で行わないと音が出ないことがあるため、空の読み上げで準備する
   speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+  unlockAudio();
 
   history = [];
   $('log').innerHTML = '';
@@ -350,7 +404,15 @@ async function talk() {
     addMessage('patient', r.text);
     history.push({ role: 'patient', text: r.text });
     setStatus('相手が話しています…');
-    await speak(r.text);
+    if (r.audio) {
+      try {
+        await playGeminiAudio(r.audio, r.audioMime);
+      } catch (e) {
+        await speak(r.text);   // 再生できなければ端末の声で読み上げる
+      }
+    } else {
+      await speak(r.text);     // 声の設定がない、または音声を作れなかったときは端末の声
+    }
     setStatus('「話す」を押して返答してください');
   } catch (err) {
     setStatus('エラー：' + err.message);

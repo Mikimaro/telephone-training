@@ -159,6 +159,47 @@
         </ul>
       </div>
 
+      <label for="fVoice">読み上げの声</label>
+      <select id="fVoice">
+        <option value="">端末の声（無料・すぐ読み上げ）</option>
+        <option value="Zephyr">Zephyr（明るい）</option>
+        <option value="Puck">Puck（元気）</option>
+        <option value="Charon">Charon（説明上手）</option>
+        <option value="Kore">Kore（しっかり）</option>
+        <option value="Fenrir">Fenrir（興奮ぎみ）</option>
+        <option value="Leda">Leda（若々しい）</option>
+        <option value="Orus">Orus（しっかり）</option>
+        <option value="Aoede">Aoede（軽やか）</option>
+        <option value="Callirrhoe">Callirrhoe（のんびり）</option>
+        <option value="Autonoe">Autonoe（明るい）</option>
+        <option value="Enceladus">Enceladus（息まじり）</option>
+        <option value="Iapetus">Iapetus（はっきり）</option>
+        <option value="Umbriel">Umbriel（のんびり）</option>
+        <option value="Algieba">Algieba（なめらか）</option>
+        <option value="Despina">Despina（なめらか）</option>
+        <option value="Erinome">Erinome（はっきり）</option>
+        <option value="Algenib">Algenib（しわがれ声）</option>
+        <option value="Rasalgethi">Rasalgethi（説明上手）</option>
+        <option value="Laomedeia">Laomedeia（元気）</option>
+        <option value="Achernar">Achernar（やわらか）</option>
+        <option value="Alnilam">Alnilam（しっかり）</option>
+        <option value="Schedar">Schedar（落ち着いて一定）</option>
+        <option value="Gacrux">Gacrux（大人びた）</option>
+        <option value="Pulcherrima">Pulcherrima（はきはき）</option>
+        <option value="Achird">Achird（親しみやすい）</option>
+        <option value="Zubenelgenubi">Zubenelgenubi（くだけた）</option>
+        <option value="Vindemiatrix">Vindemiatrix（やさしい）</option>
+        <option value="Sadachbia">Sadachbia（生き生き）</option>
+        <option value="Sadaltager">Sadaltager（知的）</option>
+        <option value="Sulafat">Sulafat（温かい）</option>
+      </select>
+      <p class="hint">Geminiの声を選ぶと、相手役のセリフをその声で読み上げます。返答までの時間が数秒長くなります。声が作れなかったときは端末の声に切り替わります。（ ）内はGoogleによる声の特徴です。男女の区別は公表されていないため、「声を試す」で聞いて選んでください。</p>
+
+      <label for="fStyle">話し方（任意）</label>
+      <input id="fStyle" type="text" maxlength="200" placeholder="例：少し焦った様子で、やや早口に">
+      <p class="hint">「〜で」「〜に」で終わる形で書きます。例：「申し訳なさそうに」「高齢の方のように、ゆっくりと」「営業らしく、愛想よく」</p>
+      <div class="row-buttons" style="margin-top:8px"><button class="secondary" id="voiceTestBtn">声を試す</button></div>
+
       <label class="switch" style="margin-top:14px"><input type="checkbox" id="fEnabled" checked> このパターンを使う</label>
 
       <div class="row-buttons">
@@ -249,6 +290,59 @@ const $ = (id) => document.getElementById(id);
 let adminPasscode = '';
 let patterns = [];
 let editing = null;   // 編集中のパターン（新規なら key が空）
+
+// ---------- Geminiの音声を再生する ----------
+// iPhoneでは、ボタンを押したときに音の再生を「許可」しておかないと、あとから音が出ないことがあるため、
+// 開始ボタンを押したときに unlockAudio() を呼んでおく
+let audioCtx = null;
+function unlockAudio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const b = audioCtx.createBuffer(1, 1, 22050);
+    const src = audioCtx.createBufferSource();
+    src.buffer = b;
+    src.connect(audioCtx.destination);
+    src.start(0);
+  } catch (e) {}
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+// WAVならそのまま、ヘッダーのない生のPCM（16bit）なら数値に直して再生する
+async function playGeminiAudio(b64, mime) {
+  if (!audioCtx) unlockAudio();
+  if (!audioCtx) throw new Error('この端末では音声を再生できません');
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  const bytes = base64ToBytes(b64);
+  const isWav = /wav/i.test(mime || '') || (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46);
+  let buffer;
+  if (isWav) {
+    buffer = await new Promise((resolve, reject) => audioCtx.decodeAudioData(bytes.buffer.slice(0), resolve, reject));
+  } else {
+    const m = /rate=(\d+)/i.exec(mime || '');
+    const rate = m ? Number(m[1]) : 24000;
+    const n = Math.floor(bytes.length / 2);
+    const view = new DataView(bytes.buffer);
+    buffer = audioCtx.createBuffer(1, n, rate);
+    const ch = buffer.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
+  }
+  return new Promise((resolve) => {
+    const src = audioCtx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(audioCtx.destination);
+    src.onended = resolve;
+    src.start(0);
+  });
+}
 
 function setStatus(text, kind) {
   const st = $('status');
@@ -344,6 +438,7 @@ function render() {
       ph.appendChild(sw);
       row.appendChild(ph);
       row.appendChild(el('div', 'pattern-role', '役：' + p.role));
+      row.appendChild(el('div', 'hint', '声：' + (p.voice ? p.voice + (p.style ? '（' + p.style + '）' : '') : '端末の声')));
       row.appendChild(el('div', 'pattern-sit', p.situation));
       const actions = el('div', 'pattern-actions');
       const editBtn = el('button', 'secondary', '編集');
@@ -373,6 +468,8 @@ function openEditor(p) {
   $('fRole').value = p.role || '';
   $('fSituation').value = p.situation || '';
   $('fEnabled').checked = p.enabled !== false;
+  $('fVoice').value = p.voice || '';
+  $('fStyle').value = p.style || '';
   $('preview').style.display = 'none';
   $('editor').style.display = 'block';
   $('editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -392,7 +489,9 @@ function formValue() {
     name: $('fName').value.trim(),
     role: $('fRole').value.trim(),
     situation: $('fSituation').value.trim(),
-    enabled: $('fEnabled').checked
+    enabled: $('fEnabled').checked,
+    voice: $('fVoice').value,
+    style: $('fStyle').value.trim()
   };
 }
 
@@ -450,7 +549,38 @@ async function removePattern(p) {
   }
 }
 
+async function playOrSpeak(r) {
+  if (r.audio) {
+    try { await playGeminiAudio(r.audio, r.audioMime); return; } catch (e) {}
+  }
+  try {
+    const u = new SpeechSynthesisUtterance(r.text);
+    u.lang = 'ja-JP';
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+async function voiceTest() {
+  const voice = $('fVoice').value;
+  if (!voice) { setStatus('端末の声は、スタッフ用画面でそのまま使われます。Geminiの声を選ぶと試せます。', 'ok'); return; }
+  unlockAudio();
+  $('voiceTestBtn').disabled = true;
+  setWaiting('声を作っています（数秒かかります）…');
+  try {
+    const r = await callGas({ action: 'adminVoiceTest', voice, style: $('fStyle').value.trim() });
+    if (!r.ok) { setStatus(r.error, 'error'); return; }
+    setStatus('「' + r.text + '」（' + voice + '）', 'ok');
+    await playGeminiAudio(r.audio, r.audioMime);
+  } catch (err) {
+    setStatus('再生できませんでした：' + err.message, 'error');
+  } finally {
+    $('voiceTestBtn').disabled = false;
+  }
+}
+
 async function preview() {
+  unlockAudio();
   const p = formValue();
   if (!p.role || !p.situation) { setStatus('役と状況を入れてから試してください', 'error'); return; }
   const box = $('preview');
@@ -464,12 +594,8 @@ async function preview() {
     box.textContent = '';
     if (!r.ok) { box.textContent = 'エラー：' + r.error; return; }
     box.append(el('div', 'hint', '受付：' + r.greeting), el('div', '', '相手：' + r.text));
-    try {
-      const u = new SpeechSynthesisUtterance(r.text);
-      u.lang = 'ja-JP';
-      speechSynthesis.cancel();
-      speechSynthesis.speak(u);
-    } catch (e) {}
+    if (r.audioError) box.appendChild(el('div', 'hint', '※Geminiの声を作れなかったため、端末の声で読み上げます（' + r.audioError + '）'));
+    await playOrSpeak(r);
   } catch (err) {
     box.textContent = 'エラー：' + err.message;
   } finally {
@@ -904,6 +1030,7 @@ $('newSceneBtn').addEventListener('click', () => openEditor({ key: '', sceneId: 
 $('saveBtn').addEventListener('click', save);
 $('cancelBtn').addEventListener('click', closeEditor);
 $('previewBtn').addEventListener('click', preview);
+$('voiceTestBtn').addEventListener('click', voiceTest);
 
 // 同じタブで開き直したときは、パスコードの入力を省く（タブを閉じると消える）
 try {
