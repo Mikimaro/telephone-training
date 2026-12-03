@@ -216,6 +216,13 @@
       <p class="hint">「〜で」「〜に」で終わる形で書きます。例：「申し訳なさそうに」「高齢の方のように、ゆっくりと」「営業らしく、愛想よく」</p>
       <div class="row-buttons" style="margin-top:8px"><button class="secondary" id="voiceTestBtn">声を試す</button></div>
 
+      <label for="fLength">セリフの長さ</label>
+      <select id="fLength">
+        <option value="1">1文（速い・途中で間が空かない）</option>
+        <option value="1-2">1〜2文（一度に多めに話す役向け）</option>
+      </select>
+      <p class="hint">1文にすると返答が短くなり、Geminiの声でも早く読み上げ始められます。営業電話のように一気に話す役は1〜2文が自然な場合があります。</p>
+
       <label class="switch" style="margin-top:14px"><input type="checkbox" id="fEnabled" checked> このパターンを使う</label>
 
       <div class="row-buttons">
@@ -473,7 +480,7 @@ function render() {
       ph.appendChild(sw);
       row.appendChild(ph);
       row.appendChild(el('div', 'pattern-role', '役：' + p.role));
-      row.appendChild(el('div', 'hint', '声：' + (p.voice ? p.voice + (p.style ? '（' + p.style + '）' : '') : '端末の声')));
+      row.appendChild(el('div', 'hint', '声：' + (p.voice ? p.voice + (p.style ? '（' + p.style + '）' : '') : '端末の声') + '　セリフ：' + (p.length === '1-2' ? '1〜2文' : '1文')));
       row.appendChild(el('div', 'pattern-sit', p.situation));
       const actions = el('div', 'pattern-actions');
       const editBtn = el('button', 'secondary', '編集');
@@ -505,6 +512,7 @@ function openEditor(p) {
   $('fEnabled').checked = p.enabled !== false;
   $('fVoice').value = p.voice || '';
   $('fStyle').value = p.style || '';
+  $('fLength').value = p.length === '1-2' ? '1-2' : '1';
   $('preview').style.display = 'none';
   $('editor').style.display = 'block';
   $('editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -526,7 +534,8 @@ function formValue() {
     situation: $('fSituation').value.trim(),
     enabled: $('fEnabled').checked,
     voice: $('fVoice').value,
-    style: $('fStyle').value.trim()
+    style: $('fStyle').value.trim(),
+    length: $('fLength').value
   };
 }
 
