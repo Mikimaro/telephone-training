@@ -366,7 +366,10 @@
     <div id="detail">
       <button class="secondary" id="backBtn">← 一覧に戻る</button>
       <div id="detailBody"></div>
-      <div class="row-buttons"><button class="danger" id="deleteOneBtn">この記録を削除</button></div>
+      <div class="row-buttons">
+        <button class="secondary" id="rescoreBtn">採点し直す</button>
+        <button class="danger" id="deleteOneBtn">この記録を削除</button>
+      </div>
     </div>
   </div>
   </div>
@@ -1248,6 +1251,31 @@ $('selectAllBtn').addEventListener('click', () => { filtered().forEach((x) => se
 $('deleteSelectedBtn').addEventListener('click', async () => {
   const ids = [...selected];
   if (await deleteRecords(ids, '選択した' + ids.length + '件の記録')) setSelectMode(false);
+});
+$('rescoreBtn').addEventListener('click', async () => {
+  const x = currentDetail;
+  if (!x) return;
+  const msg = x.total !== null
+    ? 'この記録を、今の採点基準で採点し直します。今の点数（' + x.total + ' / ' + x.max + '）は新しい点数に置き換わります。よろしいですか？'
+    : 'この記録を、今の採点基準で採点します。よろしいですか？';
+  if (!confirm(msg)) return;
+  $('rescoreBtn').disabled = true;
+  setWaiting('採点しています（10〜30秒ほどかかります）…');
+  try {
+    const r = await callGas({ action: 'adminRescore', recordId: x.id });
+    if (!r.ok) { setStatus(r.error, 'error'); return; }
+    const res = r.result;
+    Object.assign(x, res.ok
+      ? { total: res.total, max: res.max, items: res.items, good: res.good, improve: res.improve, scoreError: '' }
+      : { total: null, max: null, items: [], good: '', improve: '', scoreError: '採点できませんでした：' + res.error });
+    renderResults();
+    showDetail(x);
+    setStatus(res.ok ? '採点し直しました（' + res.total + ' / ' + res.max + '）' : 'まだ採点できませんでした：' + res.error, res.ok ? 'ok' : 'error');
+  } catch (err) {
+    setStatus('採点できませんでした：' + err.message, 'error');
+  } finally {
+    $('rescoreBtn').disabled = false;
+  }
 });
 $('deleteOneBtn').addEventListener('click', async () => {
   const x = currentDetail;

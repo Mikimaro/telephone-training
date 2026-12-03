@@ -500,7 +500,13 @@ function showResult(scene, res) {
   box.appendChild(el('h2', '', '採点結果（' + scene + '）'));
   if (!res.ok) {
     box.appendChild(el('p', '', '採点できませんでした：' + res.error));
-    box.appendChild(el('p', 'disclaimer', '会話の記録は保存されています。'));
+    box.appendChild(el('p', 'disclaimer', '会話の記録は保存されています。混み合っているときは、少し待ってから採点し直せます。'));
+    if (lastRecordId) {
+      const retry = el('button', 'restart-main', 'もう一度採点する');
+      retry.style.marginTop = '8px';
+      retry.addEventListener('click', rescore);
+      box.appendChild(retry);
+    }
     box.style.display = 'block';
     return;
   }
@@ -543,6 +549,7 @@ async function end() {
       timings
     });
     if (r.ok) {
+      lastRecordId = r.recordId || null;
       setStatus('終了しました。記録を保存しました。');
       showResult(r.scenario, r.result);
     } else {
@@ -558,8 +565,31 @@ async function end() {
   $('restart').style.display = 'block';
 }
 
+// ---------- 採点のやり直し（混雑などで採点できなかったとき） ----------
+let lastRecordId = null;
+
+async function rescore() {
+  if (!lastRecordId) return;
+  setWaiting('評価中です…');
+  showOverlay();
+  try {
+    const r = await callGas({ action: 'rescore', passcode: $('pass').value, recordId: lastRecordId });
+    if (r.ok) {
+      setStatus(r.result.ok ? '採点しました。記録を更新しました。' : 'まだ採点できませんでした。');
+      showResult(r.scenario, r.result);
+    } else {
+      setStatus('エラー：' + r.error);
+    }
+  } catch (err) {
+    setStatus('エラー：' + err.message);
+  } finally {
+    hideOverlay();
+  }
+}
+
 // ---------- リスタート ----------
 function resetScreen() {
+  lastRecordId = null;
   $('restart').style.display = 'none';
   $('result').style.display = 'none';
   $('result').innerHTML = '';
