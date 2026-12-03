@@ -33,6 +33,10 @@
   #scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .scene { background: #fff; color: #222; border: 2px solid #ccc; padding: 14px 8px; font-size: 1rem; }
   .scene.selected { border-color: #1a7f4b; background: #dff1e7; font-weight: bold; }
+  #restart { display: none; margin-top: 16px; padding: 16px; background: #fff; border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.08); text-align: center; }
+  .restart-title { margin: 0 0 12px; font-weight: bold; }
+  .restart-main { display: block; width: 100%; background: #1a7f4b; font-size: 1.1rem; }
+  .restart-sub { display: block; width: 100%; margin-top: 10px; background: #fff; color: #1a7f4b; border: 2px solid #1a7f4b; }
   #result { display: none; margin-top: 16px; padding: 16px; background: #fff; border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
   #result h2 { font-size: 1.1rem; margin: 0 0 8px; }
   .total { font-size: 2rem; font-weight: bold; color: #1a7f4b; }
@@ -85,6 +89,12 @@
   <div id="sceneBanner"></div>
   <div id="status">待機中</div>
   <div id="result"></div>
+  <div id="restart">
+    <p class="restart-title">おつかれさまでした</p>
+    <button id="againBtn" class="restart-main">もう一度（同じ場面）</button>
+    <button id="otherBtn" class="restart-sub">場面を選び直す</button>
+    <p class="note" style="margin:8px 0 0">下に、今回のやり取りが残っています。</p>
+  </div>
   <div id="log"></div>
   <div id="interim"></div>
 </main>
@@ -543,14 +553,46 @@ async function end() {
   } finally {
     hideOverlay();
   }
-  $('setup').style.display = 'block';
   $('sceneBanner').style.display = 'none';
+  // セッション終了：入力欄は隠したまま、結果の下にリスタートのボタンを出す
+  $('restart').style.display = 'block';
+}
+
+// ---------- リスタート ----------
+function resetScreen() {
+  $('restart').style.display = 'none';
+  $('result').style.display = 'none';
+  $('result').innerHTML = '';
+  $('log').innerHTML = '';
+  $('interim').textContent = '';
+  setStatus('待機中');
+}
+
+// 同じ場面でもう一度：ニックネーム・パスコード・場面はそのまま、すぐ開始する
+// （ボタンを押した操作の中で開始するので、iPhoneでも音が出る）
+function restartSame() {
+  resetScreen();
+  window.scrollTo({ top: 0 });
+  start();
+}
+
+// 場面を選び直す：入力画面に戻る（ニックネームとパスコードは残す）
+function restartOther() {
+  resetScreen();
+  $('scenes').querySelectorAll('.scene').forEach((b) => b.classList.remove('selected'));
+  scenario = null;
+  sceneLabel = '';
+  $('setup').style.display = 'block';
+  setStatus('場面を選んで「開始」を押してください');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 $('startBtn').addEventListener('click', start);
 $('talkBtn').addEventListener('click', talk);
 $('redoBtn').addEventListener('click', redo);
 $('endBtn').addEventListener('click', end);
+$('againBtn').addEventListener('click', restartSame);
+$('otherBtn').addEventListener('click', restartOther);
 loadScenes();
 </script>
 </body>
