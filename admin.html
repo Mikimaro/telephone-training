@@ -929,6 +929,8 @@ function renderTimings() {
   sum.appendChild(table);
 
   const cached = list.filter((t) => t.sceneCached).length;
+  const gaps = list.map((t) => t.gapMs).filter((x) => x !== null && x !== undefined);
+  if (gaps.length) sum.appendChild(el('p', 'hint', '2文目以降を待った時間（声が出始めた後の途切れ）：平均 ' + sec(avg(gaps)) + '。0秒に近いほど、続けて読み上げられています。'));
   sum.appendChild(el('p', 'hint', '場面設定をキャッシュから読めた割合：' + Math.round(cached / list.length * 100) + '%。' +
     '合計は端末で測った時間で、各処理の合計とは少しずれることがあります。'));
 
@@ -956,7 +958,7 @@ function renderTimings() {
       st.appendChild(seg);
     });
     card.appendChild(st);
-    card.appendChild(el('div', 'turn-sub', STEPS.map((s) => s.label + ' ' + sec(t[s.key])).join('　')));
+    card.appendChild(el('div', 'turn-sub', STEPS.map((s) => s.label + ' ' + sec(t[s.key])).join('　') + (t.gapMs ? '　（2文目以降の待ち ' + sec(t.gapMs) + '）' : '')));
     box.appendChild(card);
   });
 }

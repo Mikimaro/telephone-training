@@ -351,8 +351,10 @@ function start() {
   // iPhoneでは、最初の読み上げをボタン操作の中で行わないと音が出ないことがあるため、空の読み上げで準備する
   speechSynthesis.speak(new SpeechSynthesisUtterance(''));
   unlockAudio();
+  callGas({ action: 'warm' }).catch(() => {});   // ③ GASを起こしておく（結果は待たない）
 
   history = [];
+  timings = [];
   $('log').innerHTML = '';
   $('result').style.display = 'none';
   $('result').innerHTML = '';
@@ -424,16 +426,35 @@ async function talk() {
         totalMs: tPlay === null ? null : tPlay - tPress          // 「送信」から音が出るまで
       }));
     };
+    let gapMs = 0;
     if (r.audio) {
+      // ④ 残りの文の音声を、最初の文を読み上げている間に頼んでおく
+      const rest = (r.restSentences || []).map((sentence) => ({
+        sentence,
+        audio: callGas({ action: 'tts', passcode: $('pass').value, scenario, variant, text: sentence }).catch((e) => ({ ok: false, error: e.message }))
+      }));
       try {
         await playGeminiAudio(r.audio, r.audioMime, markPlay);
       } catch (e) {
-        await speak(r.text, markPlay);   // 再生できなければ端末の声で読み上げる
+        await speak(r.text, markPlay);   // 再生できなければ、全文を端末の声で読み上げる
+        rest.length = 0;
+      }
+      for (const part of rest) {
+        const tWait = performance.now();
+        const a = await part.audio;
+        gapMs += performance.now() - tWait;   // 前の文が終わってから次の音声が届くまで待った時間
+        try {
+          if (!a.ok || !a.audio) throw new Error(a.error || '音声なし');
+          await playGeminiAudio(a.audio, a.audioMime);
+        } catch (e) {
+          await speak(part.sentence);      // この文だけ端末の声で読み上げる
+        }
       }
     } else {
       await speak(r.text, markPlay);     // 声の設定がない、または音声を作れなかったときは端末の声
     }
     if (tPlay === null) recordTiming();  // 端末によっては読み上げ開始の合図が来ないため、その場合は再生の準備を空欄で記録
+    timings[timings.length - 1].gapMs = gapMs;   // この往復の「文の間の待ち」
     setStatus('「話す」を押して返答してください');
   } catch (err) {
     setStatus('エラー：' + err.message);
