@@ -43,18 +43,10 @@
   .switch { display: flex; align-items: center; gap: 6px; font-size: .85rem; white-space: nowrap; }
   .switch input { width: 20px; height: 20px; }
 
-  /* 項目ごとのまとまりと「?」の説明 */
+  /* 項目ごとのまとまり（入力中の項目を薄く色付け） */
   .field { margin: 6px -10px 0; padding: 2px 10px 10px; border-radius: 10px; transition: background .15s; }
-  .field:hover, .field:focus-within { background: #f3f8f5; }
+  .field:focus-within { background: #f3f8f5; }
   .field:focus-within > label { color: #1a7f4b; }
-  .help { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 6px;
-          border-radius: 50%; background: #e3e8ee; color: #455a64; font-size: .72rem; font-weight: bold; cursor: help; vertical-align: 1px; }
-  .help:hover, .help:focus, .help.open { background: #1a7f4b; color: #fff; outline: none; }
-  .help .tip { display: none; position: absolute; left: -8px; top: 26px; z-index: 30; width: min(300px, 78vw);
-               padding: 10px 12px; background: #263238; color: #fff; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.2);
-               font-size: .8rem; font-weight: normal; line-height: 1.6; text-align: left; cursor: default; }
-  .help .tip::before { content: ''; position: absolute; top: -6px; left: 12px; border: 6px solid transparent; border-top: 0; border-bottom-color: #263238; }
-  .help:hover .tip, .help:focus .tip, .help.open .tip { display: block; }
   input:focus, select:focus, textarea:focus { outline: none; border-color: #1a7f4b; box-shadow: 0 0 0 3px rgba(26,127,75,.15); }
   /* 一覧とボタンのホバー */
   .pattern { transition: background .15s; border-radius: 8px; }
@@ -195,31 +187,34 @@
         <h2 id="editorTitle">パターンを編集</h2>
         <button class="modal-close" id="editorCloseBtn" aria-label="閉じる" title="閉じる">×</button>
       </div>
-      <p class="hint">同じ場面に複数のパターンがあると、テスト開始時に「使う」になっているものからランダムに1つ選ばれます。各項目の「?」にマウスを重ねる（iPhone・iPadではタップする）と説明が出ます。</p>
+      <p class="hint">同じ場面に複数のパターンがあると、テスト開始時に「使う」になっているものからランダムに1つ選ばれます。</p>
 
       <div class="field">
-        <label for="fSceneLabel">場面名<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">スタッフ画面のボタンに表示される名前です。<br>名前を変えると、同じ場面の全パターンの場面名が変わります。<br>採点基準は場面IDで結びついているので、名前を変えても今の基準のまま使えます。</span></span></label>
+        <label for="fSceneLabel">場面名</label>
         <input id="fSceneLabel" type="text" maxlength="40" placeholder="例：初診予約">
         <p class="hint" id="sceneLabelHint">場面名を変えると、同じ場面の全パターンの場面名が変わります。</p>
       </div>
 
       <div class="field">
-        <label for="fName">パターン名<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">管理用の名前で、スタッフには表示されません。<br>受験記録の「パターン」欄に残るので、どの相手役だったか後で分かるように付けます。</span></span></label>
+        <label for="fName">パターン名</label>
         <input id="fName" type="text" maxlength="40" placeholder="例：痛みあり・平日夜希望">
+        <p class="hint">管理用の名前です。スタッフには表示されず、受験記録の「パターン」欄に残ります。</p>
       </div>
 
       <div class="field">
-        <label for="fRole">役（人物）<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">電話をかけてくる相手が誰かを書きます。<br>例：名前・年齢・職業・この医院に通ったことがあるか。<br>営業電話なら、会社名と担当者名。</span></span></label>
+        <label for="fRole">役（人物）</label>
         <textarea id="fRole" maxlength="300" style="min-height:70px" placeholder="例：患者・佐藤健一（38歳・会社員）。この医院にかかるのは初めて。"></textarea>
+        <p class="hint">名前・年齢・職業・通院歴など。営業電話なら会社名と担当者名。</p>
       </div>
 
       <div class="field">
-        <label for="fSituation">状況<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">相手がどんな用件で、何を知っていて、どう反応するかを書きます。<br>・1行に1つずつ「・」で書くと、AIが守りやすくなります。<br>・聞かれて初めて答えてほしいことは「（聞かれたら答える）」と添えます。<br>・受付が確認すべき情報（希望日時、症状など）を入れると、採点で差が出やすくなります。<br>・本名や実在の患者情報は書かないでください。</span></span></label>
+        <label for="fSituation">状況</label>
         <textarea id="fSituation" maxlength="2000" placeholder="・2〜3日前から右上の奥歯が痛む。&#10;・平日は19時まで仕事。土曜の午前を希望。&#10;・保険証の種類は聞かれたら答える。"></textarea>
+        <p class="hint">1行に1つ「・」で書きます。聞かれて初めて答えることは「（聞かれたら答える）」と添えます。本名や実在の患者情報は書かないでください。</p>
       </div>
 
       <div class="field">
-        <label for="fVoice">読み上げの声<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">「端末の声」は無料で、すぐに読み上げます。<br>Geminiの声を選ぶと自然な声になりますが、返答まで数秒長くなり、無料枠の回数も使います。声が作れなかったときは端末の声に切り替わります。<br>（ ）内はGoogleによる声の特徴です。男女の区別は公表されていないので、「声を試す」で聞いて選んでください。</span></span></label>
+        <label for="fVoice">読み上げの声</label>
         <select id="fVoice">
           <option value="">端末の声（無料・すぐ読み上げ）</option>
         <option value="Zephyr">Zephyr（明るい）</option>
@@ -253,16 +248,18 @@
         <option value="Sadaltager">Sadaltager（知的）</option>
         <option value="Sulafat">Sulafat（温かい）</option>
         </select>
+        <p class="hint">Geminiの声は自然ですが、返答まで数秒長くなります。（ ）内はGoogleによる声の特徴です。男女は公表されていないので、「声を試す」で聞いて選んでください。</p>
       </div>
 
       <div class="field">
-        <label for="fStyle">話し方（任意）<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">Geminiの声を選んだときだけ使われます。<br>「〜で」「〜に」で終わる形で書きます。<br>例：「申し訳なさそうに」「高齢の方のように、ゆっくりと」「営業らしく、愛想よく」<br>話し方を入れると、読み上げ開始が約1秒遅くなります。速さを優先するなら空欄にしてください。</span></span></label>
+        <label for="fStyle">話し方（任意）</label>
         <input id="fStyle" type="text" maxlength="200" placeholder="例：少し焦った様子で、やや早口に">
+        <p class="hint">Geminiの声のときだけ使います。入れると読み上げ開始が約1秒遅くなります。</p>
         <div class="row-buttons" style="margin-top:8px"><button class="secondary" id="voiceTestBtn" title="選んだ声と話し方で、決まったセリフを読み上げます（保存はされません）">声を試す</button></div>
       </div>
 
       <div class="field">
-        <label for="fLength">セリフの長さ<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">相手役が1回に話す長さです。<br>1文：返答が速く、読み上げの途中で間が空きません。<br>1〜2文：営業電話のように、一度に多めに話す役に向いています。<br>AIが長さを守らないこともありますが、その場合も1文目から読み上げます。</span></span></label>
+        <label for="fLength">セリフの長さ</label>
         <select id="fLength">
           <option value="1">1文（速い・途中で間が空かない）</option>
           <option value="1-2">1〜2文（一度に多めに話す役向け）</option>
@@ -270,7 +267,8 @@
       </div>
 
       <div class="field">
-        <label class="switch" style="margin-top:4px"><input type="checkbox" id="fEnabled" checked> このパターンを使う<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">チェックを外すと、このパターンはテストで使われなくなります（削除はされません）。<br>場面の中に「使う」パターンが1つもないと、その場面はスタッフ画面に表示されません。</span></span></label>
+        <label class="switch" style="margin-top:4px"><input type="checkbox" id="fEnabled" checked> このパターンを使う</label>
+        <p class="hint">外すとテストで使われなくなります（削除はされません）。</p>
       </div>
 
       <div id="editorStatus" class="modal-status"></div>
@@ -1256,13 +1254,6 @@ $('deleteOneBtn').addEventListener('click', async () => {
   if (!x) return;
   const label = (x.name || 'ニックネームなし') + 'さんの「' + x.scene + '」（' + fmtDate(x.date) + '）の記録';
   if (await deleteRecords([x.id], label)) showList();
-});
-
-// 「?」の説明：パソコンはマウスを重ねると、iPhone・iPadはタップすると表示する
-document.addEventListener('click', (e) => {
-  const hp = e.target.closest('.help');
-  document.querySelectorAll('.help.open').forEach((x) => { if (x !== hp) x.classList.remove('open'); });
-  if (hp && !e.target.closest('.tip')) { e.preventDefault(); hp.classList.toggle('open'); }
 });
 
 $('loginBtn').addEventListener('click', login);
