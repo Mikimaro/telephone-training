@@ -43,8 +43,49 @@
   .switch { display: flex; align-items: center; gap: 6px; font-size: .85rem; white-space: nowrap; }
   .switch input { width: 20px; height: 20px; }
 
-  #editor { display: none; background: #fff; border-radius: 12px; padding: 16px; margin: 16px 0; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
-  #editor h2 { font-size: 1.1rem; margin: 0 0 4px; }
+  /* 項目ごとのまとまりと「?」の説明 */
+  .field { margin: 6px -10px 0; padding: 2px 10px 10px; border-radius: 10px; transition: background .15s; }
+  .field:hover, .field:focus-within { background: #f3f8f5; }
+  .field:focus-within > label { color: #1a7f4b; }
+  .help { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 6px;
+          border-radius: 50%; background: #e3e8ee; color: #455a64; font-size: .72rem; font-weight: bold; cursor: help; vertical-align: 1px; }
+  .help:hover, .help:focus, .help.open { background: #1a7f4b; color: #fff; outline: none; }
+  .help .tip { display: none; position: absolute; left: -8px; top: 26px; z-index: 30; width: min(300px, 78vw);
+               padding: 10px 12px; background: #263238; color: #fff; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.2);
+               font-size: .8rem; font-weight: normal; line-height: 1.6; text-align: left; cursor: default; }
+  .help .tip::before { content: ''; position: absolute; top: -6px; left: 12px; border: 6px solid transparent; border-top: 0; border-bottom-color: #263238; }
+  .help:hover .tip, .help:focus .tip, .help.open .tip { display: block; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: #1a7f4b; box-shadow: 0 0 0 3px rgba(26,127,75,.15); }
+  /* 一覧とボタンのホバー */
+  .pattern { transition: background .15s; border-radius: 8px; }
+  .pattern:hover { background: #f7faf8; }
+  button { transition: filter .15s, background .15s; }
+  button:not(:disabled):hover { filter: brightness(.95); }
+  .link:hover { text-decoration: underline; }
+  /* 場面設定の編集：画面の上に浮かぶポップアップ */
+  .modal { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
+           padding: 16px; background: rgba(20, 28, 36, .45); }
+  .modal.show { display: flex; animation: fadeIn .15s ease-out; }
+  .modal-card { position: relative; width: 100%; max-width: 680px; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);
+                overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+                background: #fff; border-radius: 14px; padding: 0 18px; box-shadow: 0 12px 40px rgba(0,0,0,.28);
+                animation: popIn .18s ease-out; }
+  .modal-head { position: sticky; top: 0; z-index: 2; background: #fff; display: flex; align-items: center; justify-content: space-between;
+                gap: 8px; padding: 14px 0 8px; border-bottom: 1px solid #eee; margin-bottom: 4px; }
+  .modal-head h2 { font-size: 1.1rem; margin: 0; }
+  .modal-close { background: #f1f3f4; color: #333; width: 36px; height: 36px; padding: 0; border-radius: 50%; font-size: 1.3rem; line-height: 1; flex: none; }
+  .modal-foot { position: sticky; bottom: 0; z-index: 2; background: #fff; padding: 12px 0 16px; margin-top: 12px; border-top: 1px solid #eee; }
+  .modal-status { font-size: .88rem; border-radius: 8px; margin-top: 12px; }
+  .modal-status:not(:empty) { padding: 8px 10px; background: #f1f5fb; }
+  .modal-status.error { background: #fdecea; color: #8c1d18; }
+  .modal-status.ok { background: #dff1e7; color: #0f5132; }
+  body.modal-open { overflow: hidden; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes popIn { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+  @media (max-width: 520px) {
+    .modal { padding: 0; align-items: flex-end; }
+    .modal-card { max-height: 92vh; max-height: 92dvh; border-radius: 16px 16px 0 0; }
+  }
   .row-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
   #preview { display: none; margin-top: 12px; padding: 12px; background: #f1f5fb; border-radius: 8px; font-size: .9rem; line-height: 1.6; }
   .tips { background: #fffbe6; border-radius: 8px; padding: 10px 12px; font-size: .82rem; line-height: 1.6; margin-top: 8px; }
@@ -148,36 +189,39 @@
       <button class="secondary" id="reloadBtn">最新の状態に更新</button>
     </div>
 
-    <div id="editor">
-      <h2 id="editorTitle">パターンを編集</h2>
-      <p class="hint">同じ場面に複数のパターンがあると、テスト開始時に「使う」になっているものからランダムに1つ選ばれます。</p>
+    <div id="editorModal" class="modal" aria-hidden="true">
+    <div id="editor" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="editorTitle">
+      <div class="modal-head">
+        <h2 id="editorTitle">パターンを編集</h2>
+        <button class="modal-close" id="editorCloseBtn" aria-label="閉じる" title="閉じる">×</button>
+      </div>
+      <p class="hint">同じ場面に複数のパターンがあると、テスト開始時に「使う」になっているものからランダムに1つ選ばれます。各項目の「?」にマウスを重ねる（iPhone・iPadではタップする）と説明が出ます。</p>
 
-      <label for="fSceneLabel">場面名</label>
-      <input id="fSceneLabel" type="text" maxlength="40" placeholder="例：初診予約">
-      <p class="hint" id="sceneLabelHint">場面名を変えると、同じ場面の全パターンの場面名が変わります。</p>
-
-      <label for="fName">パターン名</label>
-      <input id="fName" type="text" maxlength="40" placeholder="例：痛みあり・平日夜希望">
-      <p class="hint">管理用の名前です。記録の「パターン」欄に残ります。</p>
-
-      <label for="fRole">役（人物）</label>
-      <textarea id="fRole" maxlength="300" style="min-height:70px" placeholder="例：患者・佐藤健一（38歳・会社員）。この医院にかかるのは初めて。"></textarea>
-
-      <label for="fSituation">状況</label>
-      <textarea id="fSituation" maxlength="2000" placeholder="・2〜3日前から右上の奥歯が痛む。&#10;・平日は19時まで仕事。土曜の午前を希望。&#10;・保険証の種類は聞かれたら答える。"></textarea>
-      <div class="tips">
-        書き方のコツ
-        <ul>
-          <li>1行に1つずつ「・」で書くと、AIが守りやすくなります。</li>
-          <li>受付に聞かれて初めて答えてほしいことは「（聞かれたら答える）」と書き添えます。</li>
-          <li>受付が確認すべき情報（希望日時、症状、持ち物の質問など）を入れておくと、採点で差が出やすくなります。</li>
-          <li>本名や実在の患者情報は書かないでください。</li>
-        </ul>
+      <div class="field">
+        <label for="fSceneLabel">場面名<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">スタッフ画面のボタンに表示される名前です。<br>名前を変えると、同じ場面の全パターンの場面名が変わります。<br>採点基準は場面IDで結びついているので、名前を変えても今の基準のまま使えます。</span></span></label>
+        <input id="fSceneLabel" type="text" maxlength="40" placeholder="例：初診予約">
+        <p class="hint" id="sceneLabelHint">場面名を変えると、同じ場面の全パターンの場面名が変わります。</p>
       </div>
 
-      <label for="fVoice">読み上げの声</label>
-      <select id="fVoice">
-        <option value="">端末の声（無料・すぐ読み上げ）</option>
+      <div class="field">
+        <label for="fName">パターン名<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">管理用の名前で、スタッフには表示されません。<br>受験記録の「パターン」欄に残るので、どの相手役だったか後で分かるように付けます。</span></span></label>
+        <input id="fName" type="text" maxlength="40" placeholder="例：痛みあり・平日夜希望">
+      </div>
+
+      <div class="field">
+        <label for="fRole">役（人物）<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">電話をかけてくる相手が誰かを書きます。<br>例：名前・年齢・職業・この医院に通ったことがあるか。<br>営業電話なら、会社名と担当者名。</span></span></label>
+        <textarea id="fRole" maxlength="300" style="min-height:70px" placeholder="例：患者・佐藤健一（38歳・会社員）。この医院にかかるのは初めて。"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="fSituation">状況<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">相手がどんな用件で、何を知っていて、どう反応するかを書きます。<br>・1行に1つずつ「・」で書くと、AIが守りやすくなります。<br>・聞かれて初めて答えてほしいことは「（聞かれたら答える）」と添えます。<br>・受付が確認すべき情報（希望日時、症状など）を入れると、採点で差が出やすくなります。<br>・本名や実在の患者情報は書かないでください。</span></span></label>
+        <textarea id="fSituation" maxlength="2000" placeholder="・2〜3日前から右上の奥歯が痛む。&#10;・平日は19時まで仕事。土曜の午前を希望。&#10;・保険証の種類は聞かれたら答える。"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="fVoice">読み上げの声<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">「端末の声」は無料で、すぐに読み上げます。<br>Geminiの声を選ぶと自然な声になりますが、返答まで数秒長くなり、無料枠の回数も使います。声が作れなかったときは端末の声に切り替わります。<br>（ ）内はGoogleによる声の特徴です。男女の区別は公表されていないので、「声を試す」で聞いて選んでください。</span></span></label>
+        <select id="fVoice">
+          <option value="">端末の声（無料・すぐ読み上げ）</option>
         <option value="Zephyr">Zephyr（明るい）</option>
         <option value="Puck">Puck（元気）</option>
         <option value="Charon">Charon（説明上手）</option>
@@ -208,29 +252,35 @@
         <option value="Sadachbia">Sadachbia（生き生き）</option>
         <option value="Sadaltager">Sadaltager（知的）</option>
         <option value="Sulafat">Sulafat（温かい）</option>
-      </select>
-      <p class="hint">Geminiの声を選ぶと、相手役のセリフをその声で読み上げます。返答までの時間が数秒長くなります。声が作れなかったときは端末の声に切り替わります。（ ）内はGoogleによる声の特徴です。男女の区別は公表されていないため、「声を試す」で聞いて選んでください。</p>
+        </select>
+      </div>
 
-      <label for="fStyle">話し方（任意）</label>
-      <input id="fStyle" type="text" maxlength="200" placeholder="例：少し焦った様子で、やや早口に">
-      <p class="hint">「〜で」「〜に」で終わる形で書きます。例：「申し訳なさそうに」「高齢の方のように、ゆっくりと」「営業らしく、愛想よく」</p>
-      <div class="row-buttons" style="margin-top:8px"><button class="secondary" id="voiceTestBtn">声を試す</button></div>
+      <div class="field">
+        <label for="fStyle">話し方（任意）<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">Geminiの声を選んだときだけ使われます。<br>「〜で」「〜に」で終わる形で書きます。<br>例：「申し訳なさそうに」「高齢の方のように、ゆっくりと」「営業らしく、愛想よく」<br>話し方を入れると、読み上げ開始が約1秒遅くなります。速さを優先するなら空欄にしてください。</span></span></label>
+        <input id="fStyle" type="text" maxlength="200" placeholder="例：少し焦った様子で、やや早口に">
+        <div class="row-buttons" style="margin-top:8px"><button class="secondary" id="voiceTestBtn" title="選んだ声と話し方で、決まったセリフを読み上げます（保存はされません）">声を試す</button></div>
+      </div>
 
-      <label for="fLength">セリフの長さ</label>
-      <select id="fLength">
-        <option value="1">1文（速い・途中で間が空かない）</option>
-        <option value="1-2">1〜2文（一度に多めに話す役向け）</option>
-      </select>
-      <p class="hint">1文にすると返答が短くなり、Geminiの声でも早く読み上げ始められます。営業電話のように一気に話す役は1〜2文が自然な場合があります。</p>
+      <div class="field">
+        <label for="fLength">セリフの長さ<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">相手役が1回に話す長さです。<br>1文：返答が速く、読み上げの途中で間が空きません。<br>1〜2文：営業電話のように、一度に多めに話す役に向いています。<br>AIが長さを守らないこともありますが、その場合も1文目から読み上げます。</span></span></label>
+        <select id="fLength">
+          <option value="1">1文（速い・途中で間が空かない）</option>
+          <option value="1-2">1〜2文（一度に多めに話す役向け）</option>
+        </select>
+      </div>
 
-      <label class="switch" style="margin-top:14px"><input type="checkbox" id="fEnabled" checked> このパターンを使う</label>
+      <div class="field">
+        <label class="switch" style="margin-top:4px"><input type="checkbox" id="fEnabled" checked> このパターンを使う<span class="help" tabindex="0" role="button" aria-label="説明">?<span class="tip">チェックを外すと、このパターンはテストで使われなくなります（削除はされません）。<br>場面の中に「使う」パターンが1つもないと、その場面はスタッフ画面に表示されません。</span></span></label>
+      </div>
 
-      <div class="row-buttons">
-        <button class="secondary" id="previewBtn">最初の一言を試す</button>
-        <button class="primary" id="saveBtn">保存</button>
-        <button class="secondary" id="cancelBtn">キャンセル</button>
+      <div id="editorStatus" class="modal-status"></div>
+      <div class="row-buttons modal-foot">
+        <button class="secondary" id="previewBtn" title="今の設定のまま、受付の名乗りに対して相手役が最初に何と言うかを試します（保存はされません）">最初の一言を試す</button>
+        <button class="primary" id="saveBtn" title="保存すると、すぐにスタッフ画面に反映されます">保存</button>
+        <button class="secondary" id="cancelBtn" title="変更を保存せずに閉じます">キャンセル</button>
       </div>
       <div id="preview"></div>
+    </div>
     </div>
 
     <div id="list"></div>
@@ -386,14 +436,20 @@ async function playGeminiAudio(b64, mime) {
   });
 }
 
+// ポップアップを開いている間は、メッセージをポップアップの中に出す
+function statusBox() {
+  return $('editorModal') && $('editorModal').classList.contains('show') ? $('editorStatus') : $('status');
+}
+
 function setStatus(text, kind) {
-  const st = $('status');
+  const st = statusBox();
+  if (st.id === 'editorStatus') { st.className = 'modal-status' + (kind ? ' ' + kind : ''); st.textContent = text; return; }
   st.className = kind || '';
   st.textContent = text;
 }
 function setWaiting(text) {
-  const st = $('status');
-  st.className = '';
+  const st = statusBox();
+  st.className = st.id === 'editorStatus' ? 'modal-status' : '';
   st.textContent = '';
   const sp = document.createElement('span');
   sp.className = 'mini-spin';
@@ -514,14 +570,32 @@ function openEditor(p) {
   $('fStyle').value = p.style || '';
   $('fLength').value = p.length === '1-2' ? '1-2' : '1';
   $('preview').style.display = 'none';
-  $('editor').style.display = 'block';
-  $('editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  $('fSceneLabel').focus();
+  $('editorStatus').textContent = '';
+  $('editorStatus').className = 'modal-status';
+  $('editorModal').classList.add('show');
+  $('editorModal').setAttribute('aria-hidden', 'false');
+  document.body.classList.add('modal-open');
+  $('editor').scrollTop = 0;
+  editorSnapshot = JSON.stringify(formValue());
+  // iPhone・iPadでは、開いた瞬間にキーボードが出ないよう、マウスのある端末だけ入力欄を選ぶ
+  if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) $('fSceneLabel').focus();
 }
+
+let editorSnapshot = '';
 
 function closeEditor() {
   editing = null;
-  $('editor').style.display = 'none';
+  $('editorModal').classList.remove('show');
+  $('editorModal').setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('modal-open');
+  try { speechSynthesis.cancel(); } catch (e) {}
+}
+
+// 背景や×・Escで閉じるとき、変更があれば確認する
+function requestCloseEditor() {
+  if (!editing) return;
+  if (JSON.stringify(formValue()) !== editorSnapshot && !confirm('変更が保存されていません。閉じてもよろしいですか？')) return;
+  closeEditor();
 }
 
 function formValue() {
@@ -1184,12 +1258,22 @@ $('deleteOneBtn').addEventListener('click', async () => {
   if (await deleteRecords([x.id], label)) showList();
 });
 
+// 「?」の説明：パソコンはマウスを重ねると、iPhone・iPadはタップすると表示する
+document.addEventListener('click', (e) => {
+  const hp = e.target.closest('.help');
+  document.querySelectorAll('.help.open').forEach((x) => { if (x !== hp) x.classList.remove('open'); });
+  if (hp && !e.target.closest('.tip')) { e.preventDefault(); hp.classList.toggle('open'); }
+});
+
 $('loginBtn').addEventListener('click', login);
 $('adminPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
 $('reloadBtn').addEventListener('click', reload);
 $('newSceneBtn').addEventListener('click', () => openEditor({ key: '', sceneId: '', sceneLabel: '', name: 'パターン1', role: '', situation: '', enabled: true }));
 $('saveBtn').addEventListener('click', save);
-$('cancelBtn').addEventListener('click', closeEditor);
+$('cancelBtn').addEventListener('click', requestCloseEditor);
+$('editorCloseBtn').addEventListener('click', requestCloseEditor);
+$('editorModal').addEventListener('click', (e) => { if (e.target === $('editorModal')) requestCloseEditor(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('editorModal').classList.contains('show')) requestCloseEditor(); });
 $('previewBtn').addEventListener('click', preview);
 $('voiceTestBtn').addEventListener('click', voiceTest);
 
