@@ -137,6 +137,7 @@ function hideOverlay() {
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let history = [];       // [{role:'staff'|'patient', text}]
+let timings = [];       // ① 1往復ごとの時間の内訳（終了時にまとめて記録）
 let startedAt = 0;
 let busy = false;       // 返答待ち・読み上げ中は話せないようにする
 let jaVoice = null;
@@ -228,7 +229,7 @@ function base64ToBytes(b64) {
 }
 
 // WAVならそのまま、ヘッダーのない生のPCM（16bit）なら数値に直して再生する
-async function playGeminiAudio(b64, mime) {
+async function playGeminiAudio(b64, mime, onStart) {
   if (!audioCtx) unlockAudio();
   if (!audioCtx) throw new Error('この端末では音声を再生できません');
   if (audioCtx.state === 'suspended') await audioCtx.resume();
@@ -252,10 +253,11 @@ async function playGeminiAudio(b64, mime) {
     src.connect(audioCtx.destination);
     src.onended = resolve;
     src.start(0);
+    if (onStart) onStart();
   });
 }
 
-function speak(text) {
+function speak(text, onStart) {
   return new Promise((resolve) => {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ja-JP';
@@ -263,6 +265,7 @@ function speak(text) {
     u.rate = 1.05;
     u.onend = resolve;
     u.onerror = resolve;
+    if (onStart) u.onstart = onStart;
     speechSynthesis.speak(u);
   });
 }
@@ -384,6 +387,7 @@ async function talk() {
   }
 
   // 2回目のタップ：送信
+  const tPress = performance.now();   // ① 「送信」を押した時刻
   busy = true;
   setBar('busy');
   setStatus('送信しています…');
@@ -398,21 +402,38 @@ async function talk() {
     history.push({ role: 'staff', text });
 
     setWaiting('相手が返答を考えています…');
+    const tSend = performance.now();
     const r = await callGas({ action: 'reply', passcode: $('pass').value, scenario, variant, history });
+    const tRecv = performance.now();
     if (!r.ok) { history.pop(); $('log').lastChild.remove(); setStatus('エラー：' + r.error + '（もう一度話してください）'); return; }
 
     addMessage('patient', r.text);
     history.push({ role: 'patient', text: r.text });
     setStatus('相手が話しています…');
+    let tPlay = null;
+    const markPlay = () => { if (tPlay !== null) return; tPlay = performance.now(); recordTiming(); };
+    // ① 再生が始まった時点で、この1往復の時間の内訳を記録する
+    const recordTiming = () => {
+      const t = r.timing || {};
+      const roundTrip = tRecv - tSend;
+      timings.push(Object.assign({}, t, {
+        turn: timings.length + 1,
+        prepMs: tSend - tPress,                                  // 聞き取りを止めて送信するまで
+        networkMs: Math.max(0, roundTrip - (t.serverMs || 0)),   // 通信とGASの起動・受け渡し
+        playPrepMs: tPlay === null ? null : tPlay - tRecv,       // 受け取ってから音が出るまで
+        totalMs: tPlay === null ? null : tPlay - tPress          // 「送信」から音が出るまで
+      }));
+    };
     if (r.audio) {
       try {
-        await playGeminiAudio(r.audio, r.audioMime);
+        await playGeminiAudio(r.audio, r.audioMime, markPlay);
       } catch (e) {
-        await speak(r.text);   // 再生できなければ端末の声で読み上げる
+        await speak(r.text, markPlay);   // 再生できなければ端末の声で読み上げる
       }
     } else {
-      await speak(r.text);     // 声の設定がない、または音声を作れなかったときは端末の声
+      await speak(r.text, markPlay);     // 声の設定がない、または音声を作れなかったときは端末の声
     }
+    if (tPlay === null) recordTiming();  // 端末によっては読み上げ開始の合図が来ないため、その場合は再生の準備を空欄で記録
     setStatus('「話す」を押して返答してください');
   } catch (err) {
     setStatus('エラー：' + err.message);
@@ -487,7 +508,8 @@ async function end() {
       seconds: Math.round((Date.now() - startedAt) / 1000),
       scenario,
       variant,
-      transcript: history
+      transcript: history,
+      timings
     });
     if (r.ok) {
       setStatus('終了しました。記録を保存しました。');
